@@ -81,6 +81,7 @@ export function useMapLayer({ owner, sourceId, source, layers, data, visible, in
     if (!map) return
     for (const layer of layers) {
       if (!map.getLayer(layer.id)) continue
+      if ('filter' in layer && layer.filter) map.setFilter(layer.id, layer.filter as never)
       for (const [key, value] of Object.entries(layer.paint ?? {})) map.setPaintProperty(layer.id, key as never, value as never)
       for (const [key, value] of Object.entries(layer.layout ?? {})) if (key !== 'visibility') map.setLayoutProperty(layer.id, key as never, value as never)
     }

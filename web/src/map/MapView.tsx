@@ -32,6 +32,13 @@ const SLOW_ORBIT_MS = 80
 const MAX_PICKS = 8
 const VIEW_EVERY_MS = 1000
 const DOUBLE_TAP_MS = 260
+const MAX_LOST = 200
+
+interface TileAt {
+  x: number
+  y: number
+  z: number
+}
 
 interface Hit extends Pick {
   distance: number
@@ -119,6 +126,7 @@ export function MapView({ children }: { children: ReactNode }) {
     })
     instance.touchZoomRotate.disableRotation()
     camera.attach(instance)
+    camera.roams = () => useStore.getState().enabled.includes('satellites')
     if (import.meta.env.DEV) Object.assign(window, { pantauMap: instance, pantauStore: useStore, pantauCamera: camera })
     if (!from) {
       camera.fit(INDONESIA, 0)
@@ -208,6 +216,19 @@ export function MapView({ children }: { children: ReactNode }) {
     })
     instance.on('render', watchFrames)
 
+    const lostTiles = new Map<string, TileAt[]>()
+    instance.on('error', (e: object) => {
+      const { sourceId, tile } = e as { sourceId?: string; tile?: { tileID: { canonical: TileAt } } }
+      if (!sourceId || !tile || sourceId.startsWith('radar-')) return
+      const { x, y, z } = tile.tileID.canonical
+      lostTiles.set(sourceId, [...(lostTiles.get(sourceId) ?? []), { x, y, z }].slice(-MAX_LOST))
+    })
+    const reloadLost = () => {
+      for (const [id, tiles] of lostTiles) if (instance.getSource(id)) instance.refreshTiles(id, tiles)
+      lostTiles.clear()
+    }
+    window.addEventListener('online', reloadLost)
+
     const hover = matchMedia('(hover: hover)').matches
     instance.on('mousemove', (e: MapMouseEvent) => {
       if (!hover) return
@@ -230,6 +251,7 @@ export function MapView({ children }: { children: ReactNode }) {
       clearTimeout(publishTimer)
       clearTimeout(addressTimer)
       clearTimeout(emptyTap)
+      window.removeEventListener('online', reloadLost)
       setMap(null)
       camera.detach()
       instance.remove()

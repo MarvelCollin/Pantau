@@ -145,8 +145,9 @@ function restyleLabel(layer: LayerSpecification): LayerSpecification {
   if (layer.id === 'label_overview_country') layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 2, ['case', ['==', ['get', 'rank'], 1], 14, 11], 5, ['case', ['==', ['get', 'rank'], 1], 17, 14]]
   if (layer.id === 'label_overview_city') layout['text-size'] = 12.5
   if (/^label_(overview_city|city|town)/.test(layer.id)) {
-    layout['text-variable-anchor'] = ['top', 'bottom', 'left', 'right']
-    layout['text-radial-offset'] = 0.55
+    const far = layer.id === 'label_overview_city'
+    layout['text-variable-anchor'] = far ? ['bottom', 'top', 'left', 'right', 'bottom-left', 'bottom-right', 'top-left', 'top-right'] : ['top', 'bottom', 'left', 'right']
+    layout['text-radial-offset'] = far ? 1.1 : 0.55
     layout['text-justify'] = 'auto'
     delete layout['text-anchor']
     delete layout['text-offset']
@@ -168,7 +169,7 @@ export function buildStyle(theme: ThemeName): StyleSpecification {
     .filter((l) => l.id !== 'background' && !DROPPED.test(l.id))
     .map((l) => restyleLabel(KEPT_FROM[l.id] ? { ...l, minzoom: KEPT_FROM[l.id] } : l))
   const cityLabel = kept.findIndex((l) => l.id === 'label_overview_city')
-  kept.splice(cityLabel, 0, { ...kept[cityLabel], id: 'label_overview_largest', minzoom: 3, maxzoom: 3.8, filter: ['all', ['==', ['get', 'kind'], 'city'], ['==', ['get', 'rank'], 1]] } as LayerSpecification)
+  kept.push({ ...kept[cityLabel], id: 'label_overview_largest', minzoom: 2.2, maxzoom: 3.8, filter: ['all', ['==', ['get', 'kind'], 'city'], ['==', ['get', 'rank'], 1]] } as LayerSpecification)
   const splitAt = kept.findIndex((l) => l.id === 'building')
   const layers: LayerSpecification[] = [
     { id: 'background', type: 'background' },

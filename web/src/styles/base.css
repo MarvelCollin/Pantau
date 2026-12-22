@@ -203,7 +203,7 @@ a {
   margin-top: var(--s2);
 }
 
-@media (max-width: 899px) {
+@media (max-width: 767px) {
   .shell-panel {
     top: auto;
     left: 0;

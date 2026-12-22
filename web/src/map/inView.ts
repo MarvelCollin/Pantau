@@ -19,7 +19,7 @@ export interface ViewGroup {
 
 const RANK: LayerId[] = ['quakes', 'volcanoes', 'smoke', 'karhutla', 'reports', 'air', 'flights', 'ships', 'satellites', 'fires', 'firecrews', 'cameras']
 
-export function groupsInView(map: MapLibre): ViewGroup[] {
+export function groupsInView(map: MapLibre, first?: LayerId): ViewGroup[] {
   const ids = [...interactiveLayers.keys()].filter((id) => map.getLayer(id))
   if (ids.length === 0) return []
   const canvas = map.getCanvas()
@@ -41,5 +41,6 @@ export function groupsInView(map: MapLibre): ViewGroup[] {
     seen.set(key, { layer, id: String(id), title: String(f.properties?.title ?? id), level: f.properties?.level, weight: Number(f.properties?.weight ?? f.properties?.rank ?? f.properties?.frp ?? 0) })
   }
   const items = [...seen.values()].sort((a, b) => b.weight - a.weight)
-  return RANK.map((layer) => ({ layer, items: items.filter((i) => i.layer === layer) })).filter((g) => g.items.length > 0)
+  const order = first ? [first, ...RANK.filter((id) => id !== first)] : RANK
+  return order.map((layer) => ({ layer, items: items.filter((i) => i.layer === layer) })).filter((g) => g.items.length > 0)
 }

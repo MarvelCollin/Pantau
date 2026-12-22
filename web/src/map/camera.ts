@@ -1,5 +1,6 @@
 import type { EaseToOptions, LngLatBoundsLike, Map as MapLibre } from 'maplibre-gl'
 import { prefersReducedMotion } from '../lib/motion'
+import { fenced, isStrayed } from './region'
 import { isRevealed, noInsets, openCentre, type Insets } from './viewport'
 
 export type LonLat = [number, number]
@@ -33,6 +34,7 @@ const ORBIT_SPEED = 5
 const ORBIT_MS = 45_000
 const WHEEL_REST_MS = 220
 const TAP_MS = 900
+const REFIT_MS = 160
 
 export type View = [lon: number, lat: number, zoom: number]
 export type Sighting = { at: LonLat; course: number; up: number }
@@ -66,6 +68,10 @@ class CameraController {
   private orbitStoppedAt = -Infinity
   private side = RIDE_SIDE
   touched = false
+  roams: () => boolean = () => false
+  private dragged = false
+  private framed: (() => void) | null = null
+  private refit = 0
 
   attach(map: MapLibre) {
     this.map = map
@@ -74,6 +80,7 @@ class CameraController {
     map.on('zoomstart', this.onZoom)
     map.on('rotateend', this.onRotated)
     map.on('moveend', this.onMoveEnd)
+    map.on('resize', this.onResize)
     const canvas = map.getCanvasContainer()
     canvas.addEventListener('pointerdown', this.onPress)
     canvas.addEventListener('wheel', this.onWheel, { passive: true })
@@ -89,6 +96,8 @@ class CameraController {
     this.map?.off('zoomstart', this.onZoom)
     this.map?.off('rotateend', this.onRotated)
     this.map?.off('moveend', this.onMoveEnd)
+    this.map?.off('resize', this.onResize)
+    clearTimeout(this.refit)
     const canvas = this.map?.getCanvasContainer()
     canvas?.removeEventListener('pointerdown', this.onPress)
     canvas?.removeEventListener('wheel', this.onWheel)
@@ -121,7 +130,9 @@ class CameraController {
   }
 
   private onZoom = (event: { originalEvent?: Event }) => {
-    if (event.originalEvent) this.touched = true
+    if (!event.originalEvent) return
+    this.touched = true
+    this.framed = null
   }
 
   private onRotated = (event: { originalEvent?: Event }) => {
@@ -143,6 +154,8 @@ class CameraController {
 
   private onDrag = (event: { originalEvent?: Event }) => {
     this.touched = true
+    this.dragged = true
+    this.framed = null
     this.goal = null
     this.subject = null
     const touches = (event.originalEvent as TouchEvent | undefined)?.touches
@@ -150,8 +163,25 @@ class CameraController {
     this.pausedBy?.()
   }
 
+  private onResize = () => {
+    clearTimeout(this.refit)
+    if (this.framed) this.refit = window.setTimeout(() => this.framed?.(), REFIT_MS)
+  }
+
   private onMoveEnd = () => {
     if (this.goal && performance.now() >= this.goal.endsAt - 30) this.goal = null
+    const map = this.map
+    if (!map || !this.dragged || this.pointers.size > 0 || map.isMoving()) return
+    this.dragged = false
+    if (this.followFrame || this.orbitFrame || this.goal || this.roams()) return
+    const { lng, lat } = map.getCenter()
+    const back = fenced([lng, lat])
+    if (back) this.run({ center: back }, 600)
+  }
+
+  get strayed(): boolean {
+    const centre = this.map?.getCenter()
+    return !!centre && isStrayed([centre.lng, centre.lat])
   }
 
   private size() {
@@ -172,6 +202,7 @@ class CameraController {
 
   private run(options: Move, duration: number, sky = this.sky) {
     this.stopOrbit()
+    this.framed = null
     this.sky = sky
     this.ease({ ...this.pending(), ...options }, duration)
   }
@@ -281,12 +312,16 @@ class CameraController {
   fit(bounds: LngLatBoundsLike, duration = 900, margin = 12, maxZoom = 24) {
     const map = this.map
     if (!map) return
-    const fitted = map.cameraForBounds(bounds, { padding: margin })
+    const now = map.getPadding()
+    const across = margin + (this.insets.left + this.insets.right - (now.left ?? 0) - (now.right ?? 0)) / 2
+    const down = margin + (this.insets.top + this.insets.bottom - (now.top ?? 0) - (now.bottom ?? 0)) / 2
+    const fitted = map.cameraForBounds(bounds, { padding: { left: across, right: across, top: down, bottom: down } })
     if (!fitted) return
     this.subject = null
     this.staged = false
     const { lng, lat } = fitted.center as { lng: number; lat: number }
     this.run({ center: [lng, lat], zoom: Math.min(fitted.zoom ?? 0, maxZoom), bearing: 0, pitch: 0 }, duration, 0)
+    this.framed = () => this.fit(bounds, 300, margin, maxZoom)
   }
 
   straighten() {
@@ -355,11 +390,8 @@ class CameraController {
     this.subject = target
     this.run({ center: target, zoom, pitch: ORBIT_PITCH, bearing: map.getBearing() + 25 }, 2400, this.size().height * ORBIT_SKY)
     this.staged = true
-    if (prefersReducedMotion()) {
-      onEnd()
-      return
-    }
     this.orbitEnded = onEnd
+    if (prefersReducedMotion()) return
     const startsAt = performance.now() + 2400
     let last = startsAt
     const frame = (now: number) => {
