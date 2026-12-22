@@ -1,5 +1,5 @@
-import { cached } from '../lib/cache.js'
 import { UpstreamError } from '../lib/http.js'
+import { MAGMA_PAGE, magmaPage, magmaRequest } from './magma.js'
 
 export interface VolcanoReport {
   period: string
@@ -11,14 +11,6 @@ export interface VolcanoReport {
   seismicChart?: string
   advice?: string
 }
-
-interface Session {
-  cookie: string
-  token: string
-  url: string
-}
-
-const UA = 'pantau/1.0 (+https://marvelcollin.com/pantau/)'
 
 function clean(value?: string): string | undefined {
   if (!value) return undefined
@@ -35,27 +27,6 @@ function clean(value?: string): string | undefined {
   return text || undefined
 }
 
-async function session(): Promise<Session> {
-  const { entry } = await cached('magma:session', { ttl: 600, swr: 0, sie: 0 }, async () => {
-    let res: Response
-    try {
-      res = await fetch('https://magma.esdm.go.id/', { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(10000) })
-    } catch {
-      throw new UpstreamError('MAGMA', 504)
-    }
-    const html = await res.text()
-    const token = /name="csrf-token" content="([^"]+)"/.exec(html)?.[1]
-    const url = /https:\/\/magma\.esdm\.go\.id\/v1\/json\/var\?signature=[a-f0-9]+/.exec(html)?.[0]
-    const cookie = res.headers
-      .getSetCookie()
-      .map((c) => c.split(';')[0])
-      .join('; ')
-    if (!token || !url || !cookie) throw new UpstreamError('MAGMA', 502)
-    return { cookie, token, url }
-  })
-  return entry.value
-}
-
 interface MagmaVar {
   data?: {
     laporan?: { tanggal?: string; pembuat?: string }
@@ -66,28 +37,29 @@ interface MagmaVar {
   }
 }
 
-export async function loadVolcanoReport(code: string): Promise<VolcanoReport> {
-  const s = await session()
-  let res: Response
+function parseReport(text: string): MagmaVar {
   try {
-    res = await fetch(s.url, {
-      method: 'POST',
-      headers: {
-        'user-agent': UA,
-        cookie: s.cookie,
-        'x-csrf-token': s.token,
-        'x-requested-with': 'XMLHttpRequest',
-        referer: 'https://magma.esdm.go.id/',
-        'content-type': 'application/x-www-form-urlencoded',
-      },
-      body: `ga_code=${encodeURIComponent(code)}`,
-      signal: AbortSignal.timeout(10000),
-    })
+    return JSON.parse(text) as MagmaVar
   } catch {
-    throw new UpstreamError('MAGMA', 504)
+    throw new UpstreamError('MAGMA', 502)
   }
-  if (!res.ok) throw new UpstreamError('MAGMA', res.status)
-  const json = (await res.json()) as MagmaVar
+}
+
+export async function loadVolcanoReport(code: string): Promise<VolcanoReport> {
+  const { page } = await magmaPage()
+  if (!page.session) throw new UpstreamError('MAGMA', 502)
+  const res = await magmaRequest(page.session.url, {
+    method: 'POST',
+    headers: {
+      cookie: page.session.cookie,
+      'x-csrf-token': page.session.token,
+      'x-requested-with': 'XMLHttpRequest',
+      referer: MAGMA_PAGE,
+      'content-type': 'application/x-www-form-urlencoded',
+    },
+    body: `ga_code=${encodeURIComponent(code)}`,
+  })
+  const json = parseReport(res.text)
   const d = json.data
   if (!d) throw new UpstreamError('MAGMA', 404)
   return {

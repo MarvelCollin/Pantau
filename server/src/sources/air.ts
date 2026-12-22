@@ -46,9 +46,31 @@ function zoneHoursAhead(province: string): number {
   return 0
 }
 
-function readingTime(raw: string, province: string, now: number): number {
-  const time = Date.parse(`${raw.trim().replace(' ', 'T')}+07:00`)
-  return time > now ? time - zoneHoursAhead(province) * 3600_000 : time
+const CLOCK_SLACK_MS = 5 * 60_000
+
+export interface Reading {
+  id: string
+  raw: string
+  province: string
+}
+
+function asWib(raw: string): number {
+  return Date.parse(`${raw.trim().replace(' ', 'T')}+07:00`)
+}
+
+export function readingTimes(readings: Reading[], now: number, localClocks: Set<string>): Map<string, number> {
+  const western = readings.filter((r) => zoneHoursAhead(r.province) === 0).map((r) => asWib(r.raw))
+  const newest = Math.max(...western.filter((t) => t <= now + CLOCK_SLACK_MS))
+  const limit = Number.isFinite(newest) ? newest : now
+  const times = new Map<string, number>()
+  for (const { id, raw, province } of readings) {
+    const time = asWib(raw)
+    const ahead = zoneHoursAhead(province)
+    if (ahead > 0 && time > now + CLOCK_SLACK_MS) localClocks.add(id)
+    const at = ahead > 0 && (time > limit || localClocks.has(id)) ? time - ahead * 3600_000 : time
+    if (at <= now + CLOCK_SLACK_MS) times.set(id, at)
+  }
+  return times
 }
 
 function categoryFor(ispu: number): AirCategory {
@@ -59,23 +81,29 @@ function categoryFor(ispu: number): AirCategory {
   return 'hazardous'
 }
 
+const localClocks = new Set<string>()
+
 export async function loadAir(): Promise<AirStation[]> {
   const body = await fetchJson<{ features?: AqmsFeature[] }>('SiPongi AQMS', `${SIPONGI_API}/aqms`, { timeoutMs: 15000 })
   if (!Array.isArray(body.features)) throw new UpstreamError('SiPongi AQMS', 502)
 
-  const out: AirStation[] = []
-  const seen = new Set<string>()
-  const now = Date.now()
-  for (const f of body.features) {
-    const p = f.properties
-    const lon = Number(f.geometry?.coordinates?.[0])
-    const lat = Number(f.geometry?.coordinates?.[1])
+  const stations = new Map<string, { p: NonNullable<AqmsFeature['properties']>; lat: number; lon: number; ispu: number }>()
+  for (const { geometry, properties: p } of body.features) {
+    const lon = Number(geometry?.coordinates?.[0])
+    const lat = Number(geometry?.coordinates?.[1])
     const ispu = Number(p?.nilai ?? p?.val)
-    const time = readingTime(p?.waktu ?? '', p?.provinsi ?? '', now)
-    if (!p || !Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(ispu) || ispu < 0 || !Number.isFinite(time)) continue
+    if (!p || !Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(ispu) || ispu < 0) continue
     const id = `${round(lat, 4)},${round(lon, 4)}`
-    if (seen.has(id)) continue
-    seen.add(id)
+    if (!stations.has(id)) stations.set(id, { p, lat, lon, ispu })
+  }
+
+  const readings = [...stations].map(([id, { p }]) => ({ id, raw: p.waktu ?? '', province: p.provinsi ?? '' }))
+  const times = readingTimes(readings, Date.now(), localClocks)
+
+  const out: AirStation[] = []
+  for (const [id, { p, lat, lon, ispu }] of stations) {
+    const time = times.get(id)
+    if (time === undefined) continue
     out.push({
       id,
       city: (p.kota ?? '').trim() || 'Unknown city',
@@ -88,5 +116,6 @@ export async function loadAir(): Promise<AirStation[]> {
       lon: round(lon, 5),
     })
   }
+  if (out.length === 0) throw new UpstreamError('SiPongi AQMS', 502)
   return out.sort((a, b) => b.ispu - a.ispu)
 }

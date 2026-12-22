@@ -1,6 +1,6 @@
-import { cached } from '../lib/cache.js'
+import { cached, isLastKnownGood, Loaded } from '../lib/cache.js'
 import { fetchJson, round, UpstreamError } from '../lib/http.js'
-import { KARHUTLA_POLICY, loadKarhutla } from './karhutla.js'
+import { KARHUTLA_POLICY, loadKarhutla, type Karhutla } from './karhutla.js'
 
 export type SmokeCell = [lat: number, lon: number, windSpeed: number, windFrom: number, ...pm25: number[]]
 
@@ -48,7 +48,7 @@ interface Cluster {
   regencies: Map<string, { count: number; province: string }>
 }
 
-function clusters(data: Awaited<ReturnType<typeof loadKarhutla>>): Cluster[] {
+function clusters(data: Karhutla): Cluster[] {
   const bins = new Map<string, Cluster>()
   for (const h of data.hotspots) {
     if (h[2] === 'l' || h[7]) continue
@@ -202,10 +202,11 @@ function trace(field: Field, locals: Local[], lat: number, lon: number): { path:
   return { path, meanSpeed: steps ? speedSum / steps : 0 }
 }
 
-export async function loadSmoke(): Promise<Smoke> {
-  const { entry } = await cached('karhutla', KARHUTLA_POLICY, loadKarhutla)
-  const sources = clusters(entry.value)
-  if (sources.length === 0) return { start: Math.floor(Date.now() / 3600_000) * 3600, pmStepHours: PM_STEP, cells: [], plumes: [] }
+export async function loadSmoke(): Promise<Loaded<Smoke>> {
+  const hotspots = await cached('karhutla', KARHUTLA_POLICY, loadKarhutla)
+  const sources = clusters(hotspots.entry.value)
+  const missing = isLastKnownGood(hotspots) ? ['SiPongi'] : []
+  if (sources.length === 0) return new Loaded({ start: Math.floor(Date.now() / 3600_000) * 3600, pmStepHours: PM_STEP, cells: [], plumes: [] }, { missing })
 
   const points = gridAround(sources)
   const sourcePoints: [number, number][] = sources.map((s) => [round(s.lat, 2), round(s.lon, 2)])
@@ -214,6 +215,8 @@ export async function loadSmoke(): Promise<Smoke> {
     forecast('Open-Meteo Air Quality', 'https://air-quality-api.open-meteo.com/v1/air-quality', 'pm2_5', points).catch(() => undefined),
     forecast('Open-Meteo', 'https://api.open-meteo.com/v1/forecast', 'wind_speed_925hPa,wind_direction_925hPa', sourcePoints).catch(() => undefined),
   ])
+
+  if (!air) missing.push('Open-Meteo Air Quality')
 
   const start = winds[0]?.hourly.time[0]
   if (!start) throw new UpstreamError('Open-Meteo', 502)
@@ -265,5 +268,5 @@ export async function loadSmoke(): Promise<Smoke> {
     }
   })
 
-  return { start, pmStepHours: PM_STEP, cells, plumes }
+  return new Loaded({ start, pmStepHours: PM_STEP, cells, plumes }, { missing, retryInSec: missing.length > 0 ? 600 : undefined })
 }

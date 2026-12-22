@@ -1,4 +1,8 @@
-import { fetchText, UpstreamError } from '../lib/http.js'
+import type { Loaded } from '../lib/cache.js'
+import { UpstreamError } from '../lib/http.js'
+import { memoryStore, withLastGood, type GoodStore } from '../lib/lastGood.js'
+import { volcanoSnapshot } from '../snapshots/volcanoes.js'
+import { magmaPage, type MagmaMarker } from './magma.js'
 
 export interface Volcano {
   code: string
@@ -14,32 +18,17 @@ export interface Volcano {
   notice?: string
 }
 
-interface MagmaMarker {
-  ga_code: string
-  ga_nama_gapi: string
-  ga_kab_gapi: string
-  ga_prov_gapi: string
-  ga_elev_gapi: number
-  ga_lon_gapi: number
-  ga_lat_gapi: number
-  ga_status: number
-  has_vona: boolean
-  erupt_icon: boolean
-  noticenumber?: string
-}
+export const VOLCANO_POLICY = { ttl: 1800, swr: 3600, sie: 86400 }
 
-export async function loadVolcanoes(): Promise<Volcano[]> {
-  const html = await fetchText('MAGMA', 'https://magma.esdm.go.id/', { timeoutMs: 12000 })
-  const match = /markersGunungApi\s*=\s*(\[\{[\s\S]*?\}\])/.exec(html)
-  if (!match) throw new UpstreamError('MAGMA', 502)
-  let markers: MagmaMarker[]
-  try {
-    markers = JSON.parse(match[1]) as MagmaMarker[]
-  } catch {
-    throw new UpstreamError('MAGMA', 502)
-  }
+const MIN_VOLCANOES = 60
+const BOX = { south: -11.5, north: 6.5, west: 94.5, east: 141.5 }
+const PATIENCE_MS = 8000
+const RETRY_SEC = 30
+
+const store: GoodStore<Volcano[]> = memoryStore(volcanoSnapshot)
+
+export function toVolcanoes(markers: MagmaMarker[]): Volcano[] {
   return markers
-    .filter((m) => Number.isFinite(m.ga_lat_gapi) && Number.isFinite(m.ga_lon_gapi))
     .map((m) => ({
       code: m.ga_code,
       name: m.ga_nama_gapi,
@@ -48,10 +37,28 @@ export async function loadVolcanoes(): Promise<Volcano[]> {
       elevationM: m.ga_elev_gapi,
       lat: m.ga_lat_gapi,
       lon: m.ga_lon_gapi,
-      level: Math.min(4, Math.max(1, m.ga_status)) as Volcano['level'],
+      level: m.ga_status as Volcano['level'],
       vona: m.has_vona,
       erupting: m.erupt_icon,
       notice: m.noticenumber,
     }))
     .sort((a, b) => b.level - a.level)
+}
+
+export function areVolcanoesValid(items: Volcano[]): boolean {
+  if (new Set(items.map((v) => v.code)).size < MIN_VOLCANOES) return false
+  return items.every(
+    (v) => [1, 2, 3, 4].includes(v.level) && v.lat >= BOX.south && v.lat <= BOX.north && v.lon >= BOX.west && v.lon <= BOX.east && Boolean(v.name),
+  )
+}
+
+export function loadVolcanoes(): Promise<Loaded<Volcano[]>> {
+  return withLastGood(
+    async () => {
+      const { page, fetchedAt } = await magmaPage()
+      if (!page.markers) throw new UpstreamError('MAGMA', 502)
+      return { fetchedAt, items: toVolcanoes(page.markers) }
+    },
+    { source: 'MAGMA', store, isValid: areVolcanoesValid, patienceMs: PATIENCE_MS, retryInSec: RETRY_SEC },
+  )
 }

@@ -1,3 +1,5 @@
+import { sleep } from './time.js'
+
 const USER_AGENT = 'pantau/1.0 (+https://github.com/MarvelCollin/Pantau)'
 
 export class UpstreamError extends Error {
@@ -10,17 +12,49 @@ export class UpstreamError extends Error {
   }
 }
 
-interface FetchOptions {
+export interface FetchOptions {
   timeoutMs?: number
   headers?: Record<string, string>
+  retry?: boolean
 }
 
-export async function fetchText(source: string, url: string, options: FetchOptions = {}): Promise<string> {
+export interface RetryOptions {
+  budgetMs: number
+  retries?: number
+  now?: () => number
+  pause?: (ms: number) => Promise<void>
+  random?: () => number
+}
+
+const MIN_ATTEMPT_MS = 1000
+const PAUSE_MS = 200
+const JITTER_MS = 400
+
+function isTransient(error: unknown): error is UpstreamError {
+  return error instanceof UpstreamError && error.status >= 500
+}
+
+export async function withRetry<T>(run: (leftMs: number) => Promise<T>, options: RetryOptions): Promise<T> {
+  const { budgetMs, retries = 1, now = Date.now, pause = sleep, random = Math.random } = options
+  const deadline = now() + budgetMs
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run(deadline - now())
+    } catch (error) {
+      if (attempt >= retries || !isTransient(error)) throw error
+      const wait = Math.max(PAUSE_MS + random() * JITTER_MS, (error.retryAfterSec ?? 0) * 1000)
+      if (deadline - now() - wait < MIN_ATTEMPT_MS) throw error
+      await pause(wait)
+    }
+  }
+}
+
+async function attemptText(source: string, url: string, timeoutMs: number, headers?: Record<string, string>): Promise<string> {
   let res: Response
   try {
     res = await fetch(url, {
-      headers: { 'user-agent': USER_AGENT, accept: '*/*', ...options.headers },
-      signal: AbortSignal.timeout(options.timeoutMs ?? 8000),
+      headers: { 'user-agent': USER_AGENT, accept: '*/*', ...headers },
+      signal: AbortSignal.timeout(Math.ceil(timeoutMs)),
     })
   } catch {
     throw new UpstreamError(source, 504)
@@ -31,6 +65,13 @@ export async function fetchText(source: string, url: string, options: FetchOptio
   } catch {
     throw new UpstreamError(source, 504)
   }
+}
+
+export function fetchText(source: string, url: string, options: FetchOptions = {}): Promise<string> {
+  return withRetry((leftMs) => attemptText(source, url, leftMs, options.headers), {
+    budgetMs: options.timeoutMs ?? 8000,
+    retries: options.retry === false ? 0 : 1,
+  })
 }
 
 function retryAfter(value: string | null): number | undefined {

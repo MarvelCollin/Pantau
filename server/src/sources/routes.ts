@@ -1,5 +1,7 @@
-import { cached } from '../lib/cache.js'
-import { fetchText, round } from '../lib/http.js'
+import { createCache } from '../lib/cache.js'
+import { fetchText, round, UpstreamError } from '../lib/http.js'
+import { settledWithin } from '../lib/time.js'
+import { chooseLeg, type Movement } from './legs.js'
 
 export interface Airport {
   code: string
@@ -18,6 +20,16 @@ export interface FlightRoute {
 }
 
 const BASE = 'https://raw.githubusercontent.com/vradarserver/standing-data/main'
+const routeCache = createCache(300)
+
+async function standingData(source: string, path: string): Promise<string> {
+  try {
+    return await fetchText(source, `${BASE}/${path}`, { timeoutMs: 8000 })
+  } catch (error) {
+    if (error instanceof UpstreamError && error.status === 404) return ''
+    throw error
+  }
+}
 
 function parseCsv(text: string): string[][] {
   const rows: string[][] = []
@@ -47,13 +59,8 @@ function parseCsv(text: string): string[][] {
 }
 
 async function airlineRoutes(code: string): Promise<Record<string, string[]>> {
-  const { entry } = await cached(`routes:${code}`, { ttl: 86400, swr: 6 * 86400, sie: 14 * 86400 }, async () => {
-    let text = ''
-    try {
-      text = await fetchText('Routes', `${BASE}/routes/schema-01/${code[0]}/${code}-all.csv`, { timeoutMs: 8000 })
-    } catch {
-      return {}
-    }
+  const { entry } = await routeCache(`routes:${code}`, { ttl: 86400, swr: 6 * 86400, sie: 14 * 86400 }, async () => {
+    const text = await standingData('Routes', `routes/schema-01/${code[0]}/${code}-all.csv`)
     const out: Record<string, string[]> = {}
     for (const row of parseCsv(text).slice(1)) {
       const [callsign, , , , airports] = row
@@ -65,13 +72,8 @@ async function airlineRoutes(code: string): Promise<Record<string, string[]>> {
 }
 
 async function airportFile(prefix: string): Promise<Record<string, Airport>> {
-  const { entry } = await cached(`airports:${prefix}`, { ttl: 7 * 86400, swr: 7 * 86400, sie: 30 * 86400 }, async () => {
-    let text = ''
-    try {
-      text = await fetchText('Airports', `${BASE}/airports/schema-01/${prefix[0]}/${prefix}.csv`, { timeoutMs: 8000 })
-    } catch {
-      return {}
-    }
+  const { entry } = await routeCache(`airports:${prefix}`, { ttl: 7 * 86400, swr: 7 * 86400, sie: 30 * 86400 }, async () => {
+    const text = await standingData('Airports', `airports/schema-01/${prefix[0]}/${prefix}.csv`)
     const out: Record<string, Airport> = {}
     for (const row of parseCsv(text).slice(1)) {
       const [code, name, icao, iata, city, country, lat, lon] = row
@@ -117,54 +119,59 @@ function cleanName(value: string): string {
     .trim()
 }
 
-function km(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const r = Math.PI / 180
-  const h = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lon - a.lon) * r) / 2) ** 2
-  return 12742 * Math.asin(Math.sqrt(h))
-}
-
-interface Enrichable {
+interface Enrichable extends Movement {
   callsign?: string
-  lat: number
-  lon: number
   route?: FlightRoute
 }
 
-export async function attachRoutes<T extends Enrichable>(flights: T[]): Promise<T[]> {
+type Lookup<T> = Map<string, Record<string, T>>
+
+async function loadAll<T>(keys: Iterable<string>, load: (key: string) => Promise<Record<string, T>>): Promise<Lookup<T>> {
+  const found: Lookup<T> = new Map()
+  await Promise.all(
+    [...keys].map(async (key) => {
+      try {
+        found.set(key, await load(key))
+      } catch {
+        found.set(key, {})
+      }
+    }),
+  )
+  return found
+}
+
+async function findStops(flights: Enrichable[]): Promise<Map<string, Airport[]>> {
   const airlines = new Set<string>()
   for (const f of flights) if (f.callsign && /^[A-Z]{3}\d/.test(f.callsign)) airlines.add(f.callsign.slice(0, 3))
-  const routeMaps = new Map<string, Record<string, string[]>>()
-  await Promise.all([...airlines].map(async (a) => routeMaps.set(a, await airlineRoutes(a))))
+  const routes = await loadAll(airlines, airlineRoutes)
 
   const codes = new Map<string, string[]>()
   const prefixes = new Set<string>()
-  for (const f of flights) {
-    const list = f.callsign ? routeMaps.get(f.callsign.slice(0, 3))?.[f.callsign] : undefined
-    if (!list || list.length < 2) continue
-    codes.set(f.callsign!, list)
+  for (const { callsign } of flights) {
+    const list = callsign ? routes.get(callsign.slice(0, 3))?.[callsign] : undefined
+    if (!callsign || !list || list.length < 2) continue
+    codes.set(callsign, list)
     for (const c of list) if (c.length === 4) prefixes.add(c.slice(0, 2))
   }
-  const airportMaps = new Map<string, Record<string, Airport>>()
-  await Promise.all([...prefixes].map(async (p) => airportMaps.set(p, await airportFile(p))))
-  const lookup = (c: string) => airportMaps.get(c.slice(0, 2))?.[c]
+  const airports = await loadAll(prefixes, airportFile)
 
-  for (const f of flights) {
-    const list = f.callsign ? codes.get(f.callsign) : undefined
-    if (!list) continue
-    const stops = list.map(lookup)
-    if (stops.some((s) => !s)) continue
-    let best = 0
-    let bestScore = Infinity
-    for (let i = 0; i < stops.length - 1; i++) {
-      const a = stops[i]!
-      const b = stops[i + 1]!
-      const score = km(a, f) + km(f, b) - km(a, b)
-      if (score < bestScore) {
-        bestScore = score
-        best = i
-      }
-    }
-    f.route = { from: stops[best]!, to: stops[best + 1]!, stops: stops.length - 2 }
+  const stops = new Map<string, Airport[]>()
+  for (const [callsign, list] of codes) {
+    const known = list.map((c) => airports.get(c.slice(0, 2))?.[c]).filter((a): a is Airport => a !== undefined)
+    if (known.length === list.length) stops.set(callsign, known)
   }
-  return flights
+  return stops
+}
+
+export function withRoute<T extends Enrichable>(flight: T, stops: Airport[] | undefined): T {
+  const leg = stops ? chooseLeg(stops, flight) : null
+  if (!stops || leg === null) return flight
+  return { ...flight, route: { from: stops[leg], to: stops[leg + 1], stops: stops.length - 2 } }
+}
+
+export async function attachRoutes<T extends Enrichable>(flights: T[], budgetMs: number): Promise<T[]> {
+  const search = findStops(flights)
+  if (!(await settledWithin(search, budgetMs))) return flights
+  const stops = await search
+  return flights.map((f) => withRoute(f, f.callsign ? stops.get(f.callsign) : undefined))
 }

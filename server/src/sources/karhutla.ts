@@ -1,6 +1,6 @@
-import { cached } from '../lib/cache.js'
+import { cached, isLastKnownGood, Loaded } from '../lib/cache.js'
 import { fetchJson, round, UpstreamError } from '../lib/http.js'
-import { loadVolcanoes, type Volcano } from './volcanoes.js'
+import { loadVolcanoes, VOLCANO_POLICY, type Volcano } from './volcanoes.js'
 
 export const SIPONGI_API = 'https://opsroom.sipongidata.my.id/api'
 
@@ -12,7 +12,7 @@ export type KarhutlaHotspot = [
   lat: number,
   lon: number,
   confidence: 'l' | 'm' | 'h',
-  satellite: 'm' | 's' | 'n',
+  satellite: 'm' | 'n' | 'n21',
   time: number,
   place: number,
   detections: number,
@@ -46,7 +46,7 @@ interface SipongiHotspot {
   }
 }
 
-const satellites: Record<string, KarhutlaHotspot[3]> = { 'NASA-MODIS': 'm', 'NASA-SNPP': 's', 'NASA-NOAA20': 'n' }
+const satellites: Record<string, KarhutlaHotspot[3]> = { 'NASA-MODIS': 'm', 'NASA-NOAA20': 'n', 'NASA-NOAA21': 'n21' }
 const confidences: Record<string, KarhutlaHotspot[2]> = { low: 'l', medium: 'm', high: 'h' }
 
 function hotspotUrl(): string {
@@ -60,12 +60,12 @@ const clean = (value: string | null | undefined) => (value ?? '').trim()
 
 const VOLCANO_KM = 4
 
-async function activeVolcanoes(): Promise<Volcano[]> {
+async function activeVolcanoes(): Promise<{ volcanoes: Volcano[]; current: boolean }> {
   try {
-    const { entry } = await cached('volcanoes', { ttl: 1800, swr: 3600, sie: 86400 }, loadVolcanoes)
-    return entry.value.filter((v) => v.level >= 2)
+    const result = await cached('volcanoes', VOLCANO_POLICY, loadVolcanoes)
+    return { volcanoes: result.entry.value.filter((v) => v.level >= 2), current: !isLastKnownGood(result) }
   } catch {
-    return []
+    return { volcanoes: [], current: false }
   }
 }
 
@@ -74,8 +74,8 @@ function nearVolcano(lat: number, lon: number, volcanoes: Volcano[]): Volcano | 
   return volcanoes.find((v) => Math.hypot((v.lat - lat) * 111, (v.lon - lon) * 111 * cos) <= VOLCANO_KM)
 }
 
-export async function loadKarhutla(): Promise<Karhutla> {
-  const [body, volcanoes] = await Promise.all([
+export async function loadKarhutla(): Promise<Loaded<Karhutla>> {
+  const [body, { volcanoes, current }] = await Promise.all([
     fetchJson<{ features?: SipongiHotspot[] }>('SiPongi', hotspotUrl(), { timeoutMs: 20000 }),
     activeVolcanoes(),
   ])
@@ -120,6 +120,7 @@ export async function loadKarhutla(): Promise<Karhutla> {
     hotspots.push(hotspot)
   }
 
+  if (hotspots.length === 0) throw new UpstreamError('SiPongi', 502)
   hotspots.sort((a, b) => b[4] - a[4])
-  return { places, hotspots, volcanoes: near }
+  return new Loaded({ places, hotspots, volcanoes: near }, { missing: current ? [] : ['MAGMA'], retryInSec: current ? undefined : 120 })
 }

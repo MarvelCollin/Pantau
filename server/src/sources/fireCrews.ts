@@ -1,4 +1,6 @@
+import { Loaded } from '../lib/cache.js'
 import { fetchJson, round, UpstreamError } from '../lib/http.js'
+import { Lru } from '../lib/lru.js'
 import { SIPONGI_API } from './karhutla.js'
 
 export interface CrewPost {
@@ -60,6 +62,7 @@ const satelliteNames: Record<string, string> = {
   'NASA-MODIS': 'Terra or Aqua, MODIS',
   'NASA-SNPP': 'Suomi NPP, VIIRS',
   'NASA-NOAA20': 'NOAA-20, VIIRS',
+  'NASA-NOAA21': 'NOAA-21, VIIRS',
 }
 
 function wibDate(time: number): string {
@@ -96,7 +99,7 @@ function fixDate(raw: string | undefined, from: string, to: string): string | un
 
 const MAX_POST_KM = 300
 const CHECK_SEA_KM = 40
-const elevations = new Map<string, number>()
+const elevations = new Lru<string, number>(2000)
 
 function distanceKm(a: [number, number], b: [number, number]): number {
   const cos = Math.cos((a[0] * Math.PI) / 180)
@@ -137,7 +140,7 @@ async function features<P>(path: string): Promise<Feature<P>[]> {
   return list
 }
 
-export async function loadFireCrews(): Promise<FireCrews> {
+export async function loadFireCrews(): Promise<Loaded<FireCrews>> {
   const now = Date.now()
   const from = wibDate(now - DAYS * 86400_000)
   const to = wibDate(now)
@@ -150,6 +153,9 @@ export async function loadFireCrews(): Promise<FireCrews> {
     features<ReportProps>(`/daops/groundcheck?${range}`),
   ])
   if (ponja.status === 'rejected' && suppression.status === 'rejected') throw ponja.reason
+  const missing = Object.entries({ 'Manggala Agni posts': ponja, 'Manggala Agni units': daops, 'Suppression reports': suppression, 'Ground checks': groundcheck })
+    .filter(([, result]) => result.status === 'rejected')
+    .map(([name]) => name)
 
   const posts: CrewPost[] = []
   const seenPosts = new Set<string>()
@@ -209,5 +215,5 @@ export async function loadFireCrews(): Promise<FireCrews> {
   const placed = nearPosts.filter((r) => !sea.has(`${r.lat},${r.lon}`))
 
   placed.sort((a, b) => b.date.localeCompare(a.date))
-  return { posts, reports: placed }
+  return new Loaded({ posts, reports: placed }, { missing, retryInSec: missing.length > 0 ? 300 : undefined })
 }

@@ -1,4 +1,6 @@
-import { fetchJson, round } from '../lib/http.js'
+import { Loaded } from '../lib/cache.js'
+import { distanceKm } from '../lib/geo.js'
+import { fetchJson, round, UpstreamError } from '../lib/http.js'
 
 export interface Quake {
   id: string
@@ -69,9 +71,9 @@ function placeName(raw: string): string {
     .join(', ')
 }
 
-function englishPlace(wilayah: string): string {
+export function englishPlace(wilayah: string): string {
   const text = wilayah.trim()
-  const m = /^(?:pusat gempa berada di (laut|darat) )?(\d+(?:[.,]\d+)?)\s*km\s+(barat\s*laut|barat\s*daya|timur\s*laut|tenggara|utara|selatan|barat|timur)\s+(.+)$/i.exec(text)
+  const m = /^(?:pusat gempa berada di (laut|darat) )?(\d+(?:[.,]\d+)?)\s*km\s+(?:arah\s+)?(barat\s*laut|barat\s*daya|timur\s*laut|tenggara|utara|selatan|barat|timur)\s+(.+)$/i.exec(text)
   if (!m) return text
   const where = m[1] ? (m[1].toLowerCase() === 'laut' ? 'At sea, ' : 'On land, ') : ''
   const direction = directions[m[3].toLowerCase().replace(/\s+/g, '')]
@@ -110,12 +112,15 @@ function fromBmkg(q: BmkgQuake): Quake | null {
 
 async function bmkgFile(name: string): Promise<Quake[]> {
   const feed = await fetchJson<BmkgFeed>('BMKG', BMKG + name)
-  const list = Array.isArray(feed.Infogempa.gempa) ? feed.Infogempa.gempa : [feed.Infogempa.gempa]
-  return list.map(fromBmkg).filter((q): q is Quake => q !== null)
+  const gempa = feed.Infogempa?.gempa
+  const quakes = (Array.isArray(gempa) ? gempa : gempa ? [gempa] : []).map(fromBmkg).filter((q): q is Quake => q !== null)
+  if (quakes.length === 0) throw new UpstreamError('BMKG', 502)
+  return quakes
 }
 
 async function usgs(): Promise<Quake[]> {
   const feed = await fetchJson<UsgsFeed>('USGS', 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.geojson')
+  if (!feed.features?.length) throw new UpstreamError('USGS', 502)
   return feed.features
     .filter((f) => f.properties.mag !== null)
     .map((f) => ({
@@ -132,15 +137,7 @@ async function usgs(): Promise<Quake[]> {
     }))
 }
 
-function distanceKm(a: Quake, b: Quake): number {
-  const r = Math.PI / 180
-  const dLat = (b.lat - a.lat) * r
-  const dLon = (b.lon - a.lon) * r
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2
-  return 12742 * Math.asin(Math.sqrt(h))
-}
-
-export async function loadQuakes(): Promise<Quake[]> {
+export async function loadQuakes(): Promise<Loaded<Quake[]>> {
   const results = await Promise.allSettled([
     bmkgFile('autogempa.json'),
     bmkgFile('gempaterkini.json'),
@@ -149,6 +146,7 @@ export async function loadQuakes(): Promise<Quake[]> {
   ])
   const ok = results.filter((r): r is PromiseFulfilledResult<Quake[]> => r.status === 'fulfilled')
   if (ok.length === 0) throw (results[0] as PromiseRejectedResult).reason
+  const missing = [...new Set(results.flatMap((r, i) => (r.status === 'rejected' ? [i === 3 ? 'USGS' : 'BMKG'] : [])))]
 
   const bmkg = new Map<string, Quake>()
   for (const r of ok) {
@@ -166,5 +164,8 @@ export async function loadQuakes(): Promise<Quake[]> {
     ...local,
     ...usgsList.filter((u) => !local.some((b) => Math.abs(b.time - u.time) < 120_000 && distanceKm(b, u) < 150)),
   ]
-  return merged.sort((a, b) => b.time - a.time)
+  return new Loaded(
+    merged.sort((a, b) => b.time - a.time),
+    { missing, retryInSec: missing.length > 0 ? 45 : undefined },
+  )
 }

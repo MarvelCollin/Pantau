@@ -1,4 +1,5 @@
 import { waitUntil } from '@vercel/functions'
+import { Lru } from './lru.js'
 
 export interface CachePolicy {
   ttl: number
@@ -7,9 +8,28 @@ export interface CachePolicy {
   browser?: number
 }
 
+export interface LoadedMeta {
+  fetchedAt?: number
+  stale?: boolean
+  missing?: string[]
+  retryInSec?: number
+}
+
+export class Loaded<T> {
+  constructor(
+    readonly value: T,
+    readonly meta: LoadedMeta = {},
+  ) {}
+}
+
 export interface CacheEntry<T> {
   value: T
   fetchedAt: number
+  loadedAt: number
+  stale: boolean
+  missing: string[]
+  retryInSec?: number
+  failedAt?: number
 }
 
 export type CacheStatus = 'HIT' | 'STALE' | 'MISS' | 'ERROR-STALE'
@@ -19,57 +39,89 @@ export interface CacheResult<T> {
   status: CacheStatus
 }
 
-const MAX_ENTRIES = 400
-const store = new Map<string, CacheEntry<unknown>>()
-const inflight = new Map<string, Promise<CacheEntry<unknown>>>()
+export type Loader<T> = () => Promise<T | Loaded<T>>
+export type Cache = <T>(key: string, policy: CachePolicy, load: Loader<T>) => Promise<CacheResult<T>>
 
-function remember<T>(key: string, entry: CacheEntry<T>) {
-  store.delete(key)
-  store.set(key, entry)
-  while (store.size > MAX_ENTRIES) {
-    const oldest = store.keys().next().value
-    if (oldest === undefined) break
-    store.delete(oldest)
+const FAILURE_REST_MS = 20_000
+const DEGRADED_EDGE_SEC = 30
+const DEGRADED_EDGE_SWR_SEC = 10
+
+function toEntry<T>(result: T | Loaded<T>): CacheEntry<T> {
+  const loadedAt = Date.now()
+  if (!(result instanceof Loaded)) return { value: result, fetchedAt: loadedAt, loadedAt, stale: false, missing: [] }
+  const { fetchedAt = loadedAt, stale = false, missing = [], retryInSec } = result.meta
+  return { value: result.value, fetchedAt, loadedAt, stale, missing, retryInSec }
+}
+
+function ttlOf(policy: CachePolicy, entry: CacheEntry<unknown>): number {
+  return Math.min(policy.ttl, entry.retryInSec ?? policy.ttl)
+}
+
+export function createCache(maxEntries: number): Cache {
+  const store = new Lru<string, CacheEntry<unknown>>(maxEntries)
+  const inflight = new Map<string, Promise<CacheEntry<unknown>>>()
+
+  function refresh<T>(key: string, load: Loader<T>): Promise<CacheEntry<T>> {
+    const running = inflight.get(key)
+    if (running) return running as Promise<CacheEntry<T>>
+    const job = load()
+      .then((result) => {
+        const entry = toEntry(result)
+        store.set(key, entry)
+        return entry
+      })
+      .catch((error: unknown) => {
+        const entry = store.get(key)
+        if (entry) entry.failedAt = Date.now()
+        throw error
+      })
+      .finally(() => inflight.delete(key))
+    inflight.set(key, job)
+    return job
+  }
+
+  return async <T>(key: string, policy: CachePolicy, load: Loader<T>): Promise<CacheResult<T>> => {
+    const entry = store.get(key) as CacheEntry<T> | undefined
+    if (!entry) return { entry: await refresh(key, load), status: 'MISS' }
+
+    const now = Date.now()
+    const age = (now - entry.loadedAt) / 1000
+    const ttl = ttlOf(policy, entry)
+    if (age < ttl) return { entry, status: 'HIT' }
+
+    const usable = age < policy.ttl + policy.sie
+    const resting = entry.failedAt !== undefined && now - entry.failedAt < FAILURE_REST_MS
+    if (resting && usable) return { entry, status: 'ERROR-STALE' }
+
+    if (entry.retryInSec === undefined && age < ttl + policy.swr) {
+      waitUntil(refresh(key, load).catch(() => undefined))
+      return { entry, status: 'STALE' }
+    }
+
+    try {
+      return { entry: await refresh(key, load), status: 'MISS' }
+    } catch (error) {
+      if (usable) return { entry, status: 'ERROR-STALE' }
+      throw error
+    }
   }
 }
 
-function refresh<T>(key: string, load: () => Promise<T>): Promise<CacheEntry<T>> {
-  const running = inflight.get(key)
-  if (running) return running as Promise<CacheEntry<T>>
-  const job = load()
-    .then((value) => {
-      const entry = { value, fetchedAt: Date.now() }
-      remember(key, entry)
-      return entry
-    })
-    .finally(() => inflight.delete(key))
-  inflight.set(key, job)
-  return job
-}
+export const cached = createCache(400)
 
-export async function cached<T>(key: string, policy: CachePolicy, load: () => Promise<T>): Promise<CacheResult<T>> {
-  const entry = store.get(key) as CacheEntry<T> | undefined
-  const age = entry ? (Date.now() - entry.fetchedAt) / 1000 : Infinity
-
-  if (entry && age < policy.ttl) return { entry, status: 'HIT' }
-
-  if (entry && age < policy.ttl + policy.swr) {
-    waitUntil(refresh(key, load).catch(() => undefined))
-    return { entry, status: 'STALE' }
-  }
-
-  try {
-    return { entry: await refresh(key, load), status: 'MISS' }
-  } catch (error) {
-    if (entry && age < policy.ttl + policy.sie) return { entry, status: 'ERROR-STALE' }
-    throw error
-  }
+export function isLastKnownGood(result: CacheResult<unknown>): boolean {
+  return result.status === 'ERROR-STALE' || result.entry.stale || result.entry.failedAt !== undefined
 }
 
 export function cacheControl(policy: CachePolicy, result: CacheResult<unknown>): string {
-  const age = Math.floor((Date.now() - result.entry.fetchedAt) / 1000)
-  const fresh = Math.max(1, policy.ttl - age)
-  const edge = result.status === 'ERROR-STALE' ? Math.min(30, policy.ttl) : result.status === 'STALE' ? 1 : fresh
-  const browser = Math.min(policy.browser ?? fresh, fresh)
-  return `public, max-age=${browser}, s-maxage=${edge}, stale-while-revalidate=${policy.swr}, stale-if-error=${policy.sie}`
+  const { entry, status } = result
+  const ttl = ttlOf(policy, entry)
+  const age = Math.floor((Date.now() - entry.loadedAt) / 1000)
+  const fresh = Math.max(1, ttl - age)
+  const degraded = isLastKnownGood(result) || entry.missing.length > 0
+  const wanted = status === 'ERROR-STALE' ? ttl : status === 'STALE' ? 1 : fresh
+  const edge = degraded ? Math.min(DEGRADED_EDGE_SEC, wanted) : wanted
+  const swr = degraded ? Math.min(DEGRADED_EDGE_SWR_SEC, policy.swr) : policy.swr
+  const browser = Math.min(policy.browser ?? edge, edge)
+  return `public, max-age=${browser}, s-maxage=${edge}, stale-while-revalidate=${swr}, stale-if-error=${policy.sie}`
 }

@@ -1,6 +1,8 @@
 import { waitUntil } from '@vercel/functions'
-import { cached } from '../lib/cache.js'
+import { cached, Loaded } from '../lib/cache.js'
 import { fetchJson, fetchText, round, UpstreamError } from '../lib/http.js'
+import { Lru } from '../lib/lru.js'
+import { createLimiter } from '../lib/queue.js'
 
 export interface Camera {
   id: string
@@ -51,6 +53,7 @@ interface BinamargaCamera extends Camera {
 async function binamarga(): Promise<BinamargaCamera[]> {
   const { entry } = await cached('cameras:binamarga', { ttl: 6 * 3600, swr: 18 * 3600, sie: 7 * 86400 }, async () => {
     const res = await fetchJson<ArcgisResponse>('Bina Marga', BINAMARGA, { timeoutMs: 12000 })
+    if (!res.features?.length) throw new UpstreamError('Bina Marga', 502)
     return res.features
       .map(({ attributes: a }) => ({
         id: `bm-${a.code}`,
@@ -72,7 +75,9 @@ async function binamarga(): Promise<BinamargaCamera[]> {
 
 async function singapore(): Promise<Camera[]> {
   const res = await fetchJson<LtaResponse>('LTA Singapore', 'https://api.data.gov.sg/v1/transport/traffic-images', { timeoutMs: 8000 })
-  return (res.items[0]?.cameras ?? []).map((c) => ({
+  const list = res.items?.[0]?.cameras ?? []
+  if (list.length === 0) throw new UpstreamError('LTA Singapore', 502)
+  return list.map((c) => ({
     id: `sg-${c.camera_id}`,
     source: 'LTA Singapore' as const,
     name: `Traffic camera ${c.camera_id}`,
@@ -100,6 +105,7 @@ async function jogja(): Promise<Camera[]> {
       timeoutMs: 12000,
       headers: { 'x-requested-with': 'XMLHttpRequest', referer: 'https://cctv.jogjakota.go.id/' },
     })
+    if (!Array.isArray(list) || list.length === 0) throw new UpstreamError('Jogja City', 502)
     const seen = new Set<string>()
     return list
       .map((c) => ({
@@ -128,22 +134,9 @@ async function jogja(): Promise<Camera[]> {
 const PROBE_FRESH = 1800_000
 const PROBE_KEEP = 3 * 3600_000
 const PROBE_LIMIT = 8
-const probes = new Map<string, { problem: string; at: number }>()
+const probes = new Lru<string, { problem: string; at: number }>(500)
 const probing = new Map<string, Promise<string>>()
-const waiting: (() => void)[] = []
-let active = 0
-
-async function limited<T>(job: () => Promise<T>): Promise<T> {
-  if (active < PROBE_LIMIT) active++
-  else await new Promise<void>((resolve) => waiting.push(resolve))
-  try {
-    return await job()
-  } finally {
-    const next = waiting.shift()
-    if (next) next()
-    else active--
-  }
-}
+const limited = createLimiter(PROBE_LIMIT)
 
 function probeError(error: unknown): string {
   const code = (error as { cause?: { code?: string } }).cause?.code ?? ''
@@ -186,9 +179,12 @@ function probe(url: string, check: (url: string) => Promise<string>): Promise<st
   return job
 }
 
-export async function loadCameras(): Promise<Camera[]> {
+export async function loadCameras(): Promise<Loaded<Camera[]>> {
   const [bm, sg, jg] = await Promise.allSettled([binamarga(), singapore(), jogja()])
   if (bm.status === 'rejected' && sg.status === 'rejected' && jg.status === 'rejected') throw bm.reason
+  const missing = Object.entries({ 'Bina Marga': bm, 'LTA Singapore': sg, 'Jogja City': jg })
+    .filter(([, result]) => result.status === 'rejected')
+    .map(([name]) => name)
   const [bmList, jgList] = await Promise.all([
     bm.status === 'fulfilled'
       ? Promise.all(
@@ -210,7 +206,7 @@ export async function loadCameras(): Promise<Camera[]> {
         )
       : [],
   ])
-  return [...bmList, ...jgList, ...(sg.status === 'fulfilled' ? sg.value : [])]
+  return new Loaded([...bmList, ...jgList, ...(sg.status === 'fulfilled' ? sg.value : [])], { missing })
 }
 
 export async function resolveStream(id: string): Promise<Stream> {

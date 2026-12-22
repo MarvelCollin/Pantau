@@ -2,8 +2,8 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { serve } from './lib/respond.js'
 import { loadQuakes } from './sources/quakes.js'
-import { loadFlights, loadOverview, loadPhoto, snapCell } from './sources/flights.js'
-import { loadVolcanoes } from './sources/volcanoes.js'
+import { flightCache, loadFlights, loadOverview, loadPhoto, photoCache, snapCell } from './sources/flights.js'
+import { loadVolcanoes, VOLCANO_POLICY } from './sources/volcanoes.js'
 import { loadVolcanoReport } from './sources/volcanoReport.js'
 import { loadFires } from './sources/fires.js'
 import { loadReports } from './sources/reports.js'
@@ -12,7 +12,7 @@ import { loadSmoke } from './sources/smoke.js'
 import { loadFireCrews } from './sources/fireCrews.js'
 import { loadAir } from './sources/air.js'
 import { loadCameras, resolveStream } from './sources/cameras.js'
-import { loadShips } from './sources/ships.js'
+import { aisFeed, loadShips, SHIP_POLICY } from './sources/ships.js'
 
 const cellQuery = z.object({
   lat: z.coerce.number().min(-85).max(85),
@@ -25,12 +25,12 @@ export function registerRoutes(app: Hono) {
   app.get('/flights/photo', (c) => {
     const hex = (c.req.query('hex') ?? '').toLowerCase()
     if (!/^[0-9a-f]{6}$/.test(hex)) return c.json({ error: 'invalid_query' }, 400)
-    return serve(c, `photo:${hex}`, { ttl: 86400, swr: 86400, sie: 7 * 86400 }, () => loadPhoto(hex))
+    return serve(c, `photo:${hex}`, { ttl: 86400, swr: 86400, sie: 7 * 86400 }, () => loadPhoto(hex), photoCache)
   })
 
-  app.get('/flights/overview', (c) => serve(c, 'flights:overview', { ttl: 45, swr: 90, sie: 600 }, loadOverview))
+  app.get('/flights/overview', (c) => serve(c, 'flights:overview', { ttl: 30, swr: 5, sie: 600 }, loadOverview))
 
-  app.get('/volcanoes', (c) => serve(c, 'volcanoes', { ttl: 1800, swr: 3600, sie: 86400 }, loadVolcanoes))
+  app.get('/volcanoes', (c) => serve(c, 'volcanoes', VOLCANO_POLICY, loadVolcanoes))
 
   app.get('/volcanoes/report', (c) => {
     const code = (c.req.query('code') ?? '').toUpperCase()
@@ -51,11 +51,12 @@ export function registerRoutes(app: Hono) {
   app.get('/reports', (c) => serve(c, 'reports', { ttl: 300, swr: 600, sie: 3600 }, loadReports))
 
   app.get('/ships', (c) => {
-    if (!process.env.AISSTREAM_KEY) {
+    const feed = aisFeed()
+    if (!feed) {
       c.header('Cache-Control', 'public, max-age=300, s-maxage=300')
       return c.json({ error: 'needs_key' }, 503)
     }
-    return serve(c, 'ships', { ttl: 120, swr: 360, sie: 1800 }, loadShips)
+    return serve(c, 'ships', SHIP_POLICY, () => loadShips(feed))
   })
 
   app.get('/cameras', (c) => serve(c, 'cameras', { ttl: 240, swr: 600, sie: 86400 }, loadCameras))
@@ -71,6 +72,6 @@ export function registerRoutes(app: Hono) {
     if (!parsed.success) return c.json({ error: 'invalid_query' }, 400)
     const { lat, lon } = parsed.data
     if (snapCell(lat) !== lat || snapCell(lon) !== lon) return c.json({ error: 'cell_not_snapped' }, 400)
-    return serve(c, `flights:${lat}:${lon}`, { ttl: 15, swr: 30, sie: 120 }, () => loadFlights(lat, lon))
+    return serve(c, `flights:${lat}:${lon}`, { ttl: 12, swr: 6, sie: 120 }, () => loadFlights(lat, lon), flightCache)
   })
 }

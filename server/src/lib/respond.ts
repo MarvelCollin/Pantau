@@ -1,18 +1,27 @@
 import type { Context } from 'hono'
-import { cached, cacheControl, type CachePolicy } from './cache.js'
+import { cached, cacheControl, isLastKnownGood, type Cache, type CachePolicy, type Loader } from './cache.js'
 import { UpstreamError } from './http.js'
 
 export interface Envelope<T> {
   fetchedAt: number
+  serverNow: number
   items: T
+  stale?: true
+  missing?: string[]
 }
 
-export async function serve<T>(c: Context, key: string, policy: CachePolicy, load: () => Promise<T>) {
+export async function serve<T>(c: Context, key: string, policy: CachePolicy, load: Loader<T>, cache: Cache = cached) {
   try {
-    const result = await cached(key, policy, load)
+    const result = await cache(key, policy, load)
+    const { entry } = result
+    const stale = isLastKnownGood(result)
     c.header('Cache-Control', cacheControl(policy, result))
     c.header('X-Cache', result.status)
-    return c.json<Envelope<T>>({ fetchedAt: result.entry.fetchedAt, items: result.entry.value })
+    c.header('ETag', `W/"${entry.loadedAt.toString(36)}-${entry.fetchedAt.toString(36)}${stale ? '-s' : ''}"`)
+    const body: Envelope<T> = { fetchedAt: entry.fetchedAt, serverNow: Date.now(), items: entry.value }
+    if (stale) body.stale = true
+    if (entry.missing.length > 0) body.missing = entry.missing
+    return c.json(body)
   } catch (error) {
     const source = error instanceof UpstreamError ? error.source : 'unknown'
     console.error(JSON.stringify({ event: 'upstream_failed', key, source, message: String(error) }))
