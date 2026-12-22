@@ -1,5 +1,6 @@
 import type { Loaded } from '../lib/cache.js'
-import { fetchJson, UpstreamError } from '../lib/http.js'
+import { UpstreamError } from '../lib/http.js'
+import { patientRequest } from '../lib/patientHttp.js'
 import { memoryStore, withLastGood, type GoodStore } from '../lib/lastGood.js'
 
 export interface OrbitElements {
@@ -25,9 +26,9 @@ export function mergeGroups(groups: OrbitElements[][]): OrbitElements[] {
 }
 
 async function loadGroup(group: string): Promise<OrbitElements[]> {
-  const body = await fetchJson<unknown>('CelesTrak', `https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=json`, { timeoutMs: 40_000, retry: false })
-  if (!Array.isArray(body)) throw new UpstreamError('CelesTrak', 502)
-  return body as OrbitElements[]
+  const res = await patientRequest('CelesTrak', `https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=json`, { connectMs: 40_000, totalMs: 50_000 })
+  if (res.status !== 200 || !res.text.startsWith('[')) throw new UpstreamError('CelesTrak', res.status === 200 ? 502 : res.status)
+  return JSON.parse(res.text) as OrbitElements[]
 }
 
 export function loadSatellites(): Promise<Loaded<OrbitElements[]>> {

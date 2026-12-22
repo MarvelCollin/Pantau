@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { FeatureCollection } from 'geojson'
-import { formatCoord } from '../lib/format'
+import { formatCoord, niceName } from '../lib/format'
 import { distanceKm } from '../lib/geo'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
@@ -27,7 +27,6 @@ export interface CrewReport {
   note?: string
   burnedHa?: number
   extinguishedHa?: number
-  team?: string
   hotspotDate?: string
   satellite?: string
   lat: number
@@ -116,10 +115,10 @@ function PostDetail({ post, reports }: { post: CrewPost; reports: CrewReport[] }
 
   return (
     <>
-      <DetailHeader layer="firecrews" kind="Fire crew post" title={post.name} subtitle={`Manggala Agni, ${post.unit}`} />
+      <DetailHeader layer="firecrews" kind="Fire crew post" title={post.name} subtitle="Manggala Agni, the fire brigade of the Ministry of Forestry" />
       <StaleNote layer="firecrews" />
       <Lead value={nearby.length} unit={nearby.length === 1 ? 'report' : 'reports'} label={`within ${REACH_KM} km in the past 30 days`} />
-      <Nearby title="Latest work nearby" layer="firecrews" items={nearby.slice(0, 5).map((r) => ({ id: r.id, label: r.place, sub: `${kindNames[r.kind]}, ${formatDay(r.date)}` }))} />
+      <Nearby title="Latest work nearby" layer="firecrews" items={nearby.slice(0, 5).map((r) => ({ id: r.id, label: placeParts(r.place).slice(0, 2).join(', '), sub: `${kindNames[r.kind]}, ${formatDay(r.date)}` }))} />
       <Facts rows={[['Location', <span className="num">{formatCoord(post.lat, post.lon)}</span>]]} />
       <Section>
         <ExternalLink href="https://sipongi.gakkum.kehutanan.go.id/hard-manggala-agni">About Manggala Agni</ExternalLink>
@@ -128,17 +127,21 @@ function PostDetail({ post, reports }: { post: CrewPost; reports: CrewReport[] }
   )
 }
 
+function placeParts(place: string): string[] {
+  return place.split(', ').map((part) => niceName(part.replace(/^(kota\/kabupaten|kecamatan|kabupaten|kelurahan|desa)\s+/i, '')))
+}
+
 function ReportDetail({ report: r }: { report: CrewReport }) {
+  const [village, ...around] = placeParts(r.place)
   return (
     <>
-      <DetailHeader layer="firecrews" kind={kindNames[r.kind]} title={r.place} subtitle={`${formatDay(r.date)}, ${r.unit}`} />
+      <DetailHeader layer="firecrews" kind={kindNames[r.kind]} title={village} subtitle={[formatDay(r.date), ...around].join(', ')} />
       <StaleNote layer="firecrews" />
       {r.extinguishedHa !== undefined && <Lead value={hectares(r.extinguishedHa)} label={r.burnedHa !== undefined ? `put out, of ${hectares(r.burnedHa)} burned` : 'put out'} />}
       {r.note && <Prose lang="id">{r.note}</Prose>}
       <Facts
         rows={[
           ['Burned area', r.extinguishedHa === undefined && r.burnedHa !== undefined ? hectares(r.burnedHa) : undefined],
-          ['Team', r.team],
           ['Hotspot seen', [r.hotspotDate && formatDay(r.hotspotDate), r.satellite].filter(Boolean).join(', ')],
           ['Reported by', `Manggala Agni, ${r.unit}`],
           ['Location', <span className="num">{formatCoord(r.lat, r.lon)}</span>],

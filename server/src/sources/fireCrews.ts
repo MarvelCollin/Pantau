@@ -20,7 +20,6 @@ export interface CrewReport {
   note?: string
   burnedHa?: number
   extinguishedHa?: number
-  team?: string
   hotspotDate?: string
   satellite?: string
   lat: number
@@ -52,7 +51,6 @@ interface ReportProps {
   luas_bakar?: string
   luas_padam?: string
   catatan?: string
-  tim_petugas?: string
   sumber?: string
 }
 
@@ -193,7 +191,6 @@ export async function loadFireCrews(): Promise<Loaded<FireCrews>> {
         note: text(p.catatan),
         burnedHa: hectares(p.luas_bakar),
         extinguishedHa: hectares(p.luas_padam),
-        team: text(p.tim_petugas)?.replace(/^-\s*/, ''),
         hotspotDate: kind === 'groundcheck' ? fixDate(p.tanggal_hs, from, to) : undefined,
         satellite: p.sumber ? (satelliteNames[p.sumber] ?? p.sumber) : undefined,
         lat: at[0],
