@@ -1,0 +1,209 @@
+import { aircraft, servesAirport, type Flight, type RouteAirport } from '../layers/aircraft'
+import { AIRLINES, airlineName, flightNumber } from '../layers/airlines'
+import type { Camera } from '../layers/cameras'
+import type { Quake } from '../layers/quakes'
+import { layerInfo, type LayerId } from '../layers/registry'
+import { reportNames, type Report } from '../layers/reports'
+import { satelliteName } from '../layers/satelliteList'
+import type { Ship } from '../layers/ships'
+import { viewFor } from '../layers/views'
+import type { Volcano } from '../layers/volcanoes'
+import type { Envelope } from '../lib/api'
+import { formatAgo, niceName, plural } from '../lib/format'
+import { bestScore, fold, matchScore } from '../lib/match'
+import { queryClient } from '../lib/query'
+import { towns } from '../map/overview'
+import type { AirportFilter } from '../state/store'
+import { layerWords, placeWords, regions } from './words'
+
+export type Target =
+  | { kind: 'item'; layer: LayerId; id: string }
+  | { kind: 'place'; lat: number; lon: number; zoom: number }
+  | { kind: 'layer'; layer: LayerId }
+  | { kind: 'airport'; filter: AirportFilter; lat: number; lon: number }
+
+export interface Result {
+  key: string
+  layer: LayerId | null
+  label: string
+  hint: string
+  score: number
+  target: Target
+}
+
+const LIMIT = 12
+const PER_KIND = 5
+
+function cached<T>(key: string): T[] {
+  const data = queryClient.getQueryData<Envelope<T[]>>([key])
+  return Array.isArray(data?.items) ? data.items : []
+}
+
+function layerResults(q: string): Result[] {
+  return Object.entries(layerWords).flatMap(([id, words]) => {
+    const layer = id as LayerId
+    const info = layerInfo(layer)
+    const score = Math.max(bestScore(q, words), matchScore(q, info.label))
+    return score < 55 ? [] : [{ key: `layer-${id}`, layer, label: `Show ${info.label.toLowerCase()}`, hint: info.hint, score: score + 6, target: { kind: 'layer' as const, layer } }]
+  })
+}
+
+function placeResults(q: string): Result[] {
+  const out: Result[] = []
+  for (const [name, what, lon, lat, zoom] of regions) {
+    const score = matchScore(q, name)
+    if (score) out.push({ key: `region-${name}`, layer: null, label: name, hint: what, score: score + 3, target: { kind: 'place', lat, lon, zoom } })
+  }
+  for (const [name, region, lon, lat] of towns) {
+    const score = Math.max(bestScore(q, [name, ...(placeWords[name] ?? [])]), matchScore(q, region) * 0.6)
+    if (score) out.push({ key: `town-${name}`, layer: null, label: name, hint: region === name ? 'City' : region, score: score + 2, target: { kind: 'place', lat, lon, zoom: 10 } })
+  }
+  return out
+}
+
+function volcanoResults(q: string): Result[] {
+  return cached<Volcano>('volcanoes').flatMap((v) => {
+    const score = bestScore(q, [v.name, `gunung ${v.name}`, `mount ${v.name}`])
+    return score ? [{ key: `volcano-${v.code}`, layer: 'volcanoes' as const, label: v.name, hint: `Volcano, level ${v.level} of 4, ${v.province}`, score: score + 4, target: { kind: 'item' as const, layer: 'volcanoes' as const, id: v.code } }] : []
+  })
+}
+
+function quakeResults(q: string): Result[] {
+  const magnitude = /^m?\s*(\d(?:[.,]\d)?)$/i.exec(q.trim())?.[1].replace(',', '.')
+  return cached<Quake>('quakes').flatMap((e) => {
+    const mag = e.mag.toFixed(1)
+    const score = magnitude ? (mag.startsWith(magnitude) ? 80 : 0) : matchScore(q, e.place) * 0.7
+    return score ? [{ key: `quake-${e.id}`, layer: 'quakes' as const, label: `M ${mag}, ${e.place}`, hint: `Earthquake, ${formatAgo(e.time)}`, score, target: { kind: 'item' as const, layer: 'quakes' as const, id: e.id } }] : []
+  })
+}
+
+function cameraResults(q: string): Result[] {
+  return cached<Camera>('cameras').flatMap((c) => {
+    const score = Math.max(matchScore(q, c.name), matchScore(q, c.area) * 0.7) * (c.online ? 0.95 : 0.6)
+    return score
+      ? [{ key: `camera-${c.id}`, layer: 'cameras' as const, label: niceName(c.name), hint: `Road camera, ${c.area ?? c.source}${c.online ? '' : ', offline'}`, score, target: { kind: 'item' as const, layer: 'cameras' as const, id: c.id } }]
+      : []
+  })
+}
+
+function reportResults(q: string): Result[] {
+  return cached<Report>('reports').flatMap((r) => {
+    const name = reportNames[r.type] ?? r.type
+    const score = Math.max(matchScore(q, r.city), matchScore(q, r.city ? `${name} ${r.city}` : undefined)) * 0.75
+    return score ? [{ key: `report-${r.id}`, layer: 'reports' as const, label: `${name} in ${niceName(r.city ?? '')}`, hint: `Citizen report, ${formatAgo(r.time)}`, score, target: { kind: 'item' as const, layer: 'reports' as const, id: r.id } }] : []
+  })
+}
+
+function shipResults(q: string): Result[] {
+  return cached<Ship>('ships').flatMap((s) => {
+    const score = Math.max(matchScore(q, s.name), String(s.mmsi) === q.trim() ? 100 : 0) * 0.9
+    return score ? [{ key: `ship-${s.mmsi}`, layer: 'ships' as const, label: s.name?.trim() || `Ship ${s.mmsi}`, hint: 'Ship', score, target: { kind: 'item' as const, layer: 'ships' as const, id: String(s.mmsi) } }] : []
+  })
+}
+
+const stationWords = [
+  { id: '25544', words: ['iss', 'space station', 'stasiun luar angkasa'] },
+  { id: '48274', words: ['tiangong', 'css', 'chinese space station'] },
+  { id: '20580', words: ['hubble', 'hst'] },
+]
+
+function satelliteResults(q: string): Result[] {
+  return stationWords.flatMap(({ id, words }) => {
+    const name = satelliteName({ NORAD_CAT_ID: id, OBJECT_NAME: '' })
+    const score = bestScore(q, [name, ...words])
+    return score ? [{ key: `satellite-${id}`, layer: 'satellites' as const, label: name, hint: 'Satellite', score, target: { kind: 'item' as const, layer: 'satellites' as const, id } }] : []
+  })
+}
+
+function airportScore(q: string, a: RouteAirport): number {
+  const code = fold(q)
+  if (a.iata?.toLowerCase() === code || a.code.toLowerCase() === code) return 98
+  return bestScore(q, [a.city, a.name])
+}
+
+function flightResults(q: string): Result[] {
+  const out: Result[] = []
+  const compact = fold(q).replaceAll(' ', '')
+  const airports = new Map<string, { airport: RouteAirport; score: number }>()
+  const flights = aircraft.live(Date.now()).map((a) => a.flight)
+  for (const f of flights) {
+    const number = flightNumber(f.callsign)
+    const airline = f.callsign ? airlineName(f.callsign) : undefined
+    for (const a of f.route ? [f.route.from, f.route.to] : []) {
+      const score = airportScore(q, a)
+      if (score) airports.set(a.code, { airport: a, score })
+    }
+    const codes = [number, f.callsign, f.reg, f.hex].map((c) => c?.toLowerCase().replace(/[^a-z0-9]/g, ''))
+    const exact = codes.some((c) => c === compact)
+    const start = compact.length >= 2 && codes.slice(0, 3).some((c) => c?.startsWith(compact))
+    const score = exact ? 100 : start ? 84 : matchScore(q, airline) * 0.8
+    if (score) out.push({ key: `flight-${f.hex}`, layer: 'flights', label: [number ?? f.callsign ?? f.reg ?? f.hex.toUpperCase(), routeText(f)].filter(Boolean).join(', '), hint: airline ?? 'Aircraft', score, target: { kind: 'item', layer: 'flights', id: f.hex } })
+  }
+  const best = [...airports.values()].sort((a, b) => b.score - a.score).slice(0, 2)
+  for (const { airport, score } of best) {
+    const code = airport.iata ?? airport.code
+    const count = flights.filter((f) => servesAirport(f, airport.code)).length
+    out.push({
+      key: `airport-${airport.code}`,
+      layer: 'flights',
+      label: `Flights to or from ${airport.city}`,
+      hint: `${plural(count, 'plane')} now, ${airport.name} (${code})`,
+      score: score - 4,
+      target: { kind: 'airport', filter: { code: airport.code, label: `${airport.city} (${code})` }, lat: airport.lat, lon: airport.lon },
+    })
+  }
+  if (!out.some((r) => r.target.kind === 'item'))
+    for (const a of Object.values(AIRLINES)) {
+      const score = Math.max(matchScore(q, a.name), a.iata.toLowerCase() === compact ? 90 : 0)
+      if (score >= 80) out.push({ key: `airline-${a.iata}`, layer: 'flights', label: a.name, hint: 'No flights in the air near Indonesia right now', score: score * 0.8, target: { kind: 'layer', layer: 'flights' } })
+    }
+  return out
+}
+
+function routeText(f: Flight): string {
+  return f.route ? `${f.route.from.city} to ${f.route.to.city}` : ''
+}
+
+function top(list: Result[], count = PER_KIND): Result[] {
+  return list.sort((a, b) => b.score - a.score).slice(0, count)
+}
+
+export function localResults(text: string): Result[] {
+  const q = text.trim()
+  if (fold(q).length < 2) return []
+  return [layerResults, placeResults, volcanoResults, flightResults, quakeResults, reportResults, cameraResults, shipResults, satelliteResults]
+    .flatMap((find) => top(find(q)))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, LIMIT)
+}
+
+export interface GeoHit {
+  id: number
+  name: string
+  latitude: number
+  longitude: number
+  country?: string
+  admin1?: string
+  admin2?: string
+  population?: number
+}
+
+export function geoResults(hits: GeoHit[], known: Result[]): Result[] {
+  const taken = known.flatMap((r) => (r.target.kind === 'place' ? [r.target] : []))
+  return hits
+    .filter((h) => !taken.some((t) => Math.abs(t.lat - h.latitude) < 0.15 && Math.abs(t.lon - h.longitude) < 0.15))
+    .slice(0, 5)
+    .map((h) => ({
+      key: `geo-${h.id}`,
+      layer: null,
+      label: h.name,
+      hint: [h.admin2, h.admin1, h.country === 'Indonesia' ? undefined : h.country].filter((p, i, all) => p && all.indexOf(p) === i && p !== h.name).join(', ') || 'Place',
+      score: 40,
+      target: { kind: 'place' as const, lat: h.latitude, lon: h.longitude, zoom: 11 },
+    }))
+}
+
+export function viewLayers(layer: LayerId): LayerId[] {
+  const view = viewFor(layer)
+  return view.layers.includes(layer) ? view.layers : [layer]
+}

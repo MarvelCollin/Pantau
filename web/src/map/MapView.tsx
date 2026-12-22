@@ -1,240 +1,253 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Map as MapLibre, Marker, setWorkerUrl, type GeoJSONSource, type MapGeoJSONFeature, type MapMouseEvent } from 'maplibre-gl'
+import { Map as MapLibre, setWorkerUrl, type GeoJSONSource, type MapMouseEvent } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { MapContext, interactiveLayers, mapHooks } from './context'
-import { applyBasemap, buildStyle } from './basemap'
-import { registerIcons } from './icons'
-import { useStore } from '../state/store'
-import { basemapPalettes, cssVar } from '../theme'
+import { prefersReducedMotion } from '../lib/motion'
+import { useStore, type Pick } from '../state/store'
 import { MapTooltip, type TooltipState } from '../ui/MapTooltip'
-import { MapControls } from '../ui/MapControls'
+import { applyBasemap, buildStyle } from './basemap'
+import { INDONESIA, camera } from './camera'
+import { MapContext, interactiveLayers } from './context'
+import { settle } from './focus'
+import { registerIcons } from './icons'
+import { emptyCollection } from './useMapLayer'
 import styles from './MapView.module.css'
-
-const HIT = 10
 
 setWorkerUrl(workerUrl)
 
-function hitFeature(map: MapLibre, e: MapMouseEvent) {
+const TERRAIN_ZOOM = 7.5
+const TERRAIN_PITCH = 20
+const SLOW_FRAME_MS = 24
+const MAX_PICKS = 8
+const VIEW_EVERY_MS = 1000
+
+interface Hit extends Pick {
+  distance: number
+}
+
+function hitsAt(map: MapLibre, e: MapMouseEvent, reach: number): Hit[] {
   const ids = [...interactiveLayers.keys()].filter((id) => map.getLayer(id))
-  if (ids.length === 0) return undefined
+  if (ids.length === 0) return []
   const { x, y } = e.point
   const features = map.queryRenderedFeatures(
     [
-      [x - HIT, y - HIT],
-      [x + HIT, y + HIT],
+      [x - reach, y - reach],
+      [x + reach, y + reach],
     ],
     { layers: ids },
   )
-  return features[0]
-}
-
-type Camera = { center: [number, number]; zoom: number } | { bounds: [[number, number], [number, number]]; fitBoundsOptions: { padding: number } }
-
-function initialCamera(): Camera {
-  const match = /view=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/.exec(location.hash)
-  if (match) {
-    const [zoom, lat, lon] = match.slice(1).map(Number)
-    if ([zoom, lat, lon].every(Number.isFinite)) return { center: [lon, lat], zoom }
-  }
-  return { bounds: [[94.5, -11.2], [141.5, 6.3]], fitBoundsOptions: { padding: 16 } }
-}
-
-const SHEET_QUERY = '(max-width: 900px)'
-
-function revealUnderPanel(map: MapLibre, e: MapMouseEvent) {
-  const canvas = map.getCanvas()
-  const width = canvas.clientWidth
-  const height = canvas.clientHeight
-  const sheet = matchMedia(SHEET_QUERY).matches
-  const covered = sheet ? e.point.y > height * 0.3 : e.point.x > width - 420
-  if (!covered) return
-  const target = sheet ? { x: width / 2, y: height * 0.18 } : { x: (width - 400) / 2, y: height / 2 }
-  map.panBy([e.point.x - target.x, e.point.y - target.y], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400 })
-}
-
-function motionElement(className: string): HTMLElement {
-  const holder = document.createElement('div')
-  holder.className = 'map-motion'
-  const inner = document.createElement('div')
-  inner.className = className
-  holder.appendChild(inner)
-  return holder
-}
-
-function installMotion(map: MapLibre) {
-  let ring: Marker | null = null
-  mapHooks.selection = (coords) => {
-    if (!coords) {
-      ring?.remove()
-      ring = null
-      return
+  const found = new Map<string, Hit>()
+  for (const feature of features) {
+    const layer = interactiveLayers.get(feature.layer.id)
+    const id = feature.properties?.id
+    if (!layer || id === undefined) continue
+    let distance = reach / 2
+    if (feature.geometry.type === 'Point' && map.getPitch() < 5) {
+      const at = map.project(feature.geometry.coordinates as [number, number])
+      distance = Math.hypot(at.x - x, at.y - y)
     }
-    if (!ring) {
-      ring = new Marker({ element: motionElement('map-pulse') }).setLngLat(coords).addTo(map)
-    } else ring.setLngLat(coords)
+    const key = `${layer}:${id}`
+    const known = found.get(key)
+    if (!known || known.distance > distance) found.set(key, { kind: 'item', layer, id: String(id), title: String(feature.properties?.title ?? id), distance })
   }
-  const groups = new Map<string, Marker[]>()
-  mapHooks.pulses = (group, points) => {
-    for (const m of groups.get(group) ?? []) m.remove()
-    groups.set(
-      group,
-      points.map((p) => {
-        return new Marker({ element: motionElement(`map-ripple map-ripple-${group}`) }).setLngLat(p).addTo(map)
-      }),
-    )
-  }
+  return [...found.values()].sort((a, b) => a.distance - b.distance)
 }
 
-let hovered: { source: string; id: string | number } | null = null
+function startCamera(): { center: [number, number]; zoom: number } | null {
+  const match = /view=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/.exec(location.hash)
+  if (!match) return null
+  const [zoom, lat, lon] = match.slice(1).map(Number)
+  if (![zoom, lat, lon].every(Number.isFinite) || Math.abs(lat) > 85) return null
+  return { center: [lon, lat], zoom }
+}
 
-function setHover(map: MapLibre, feature: MapGeoJSONFeature | undefined) {
-  const next = feature && feature.id !== undefined ? { source: feature.source, id: feature.id } : null
-  if (hovered && (!next || hovered.source !== next.source || hovered.id !== next.id)) {
-    if (map.getSource(hovered.source)) map.setFeatureState(hovered, { hover: false })
+const openedAt = startCamera()
+
+function touchLike(event: MouseEvent): boolean {
+  return (event as PointerEvent).pointerType === 'touch' || matchMedia('(pointer: coarse)').matches
+}
+
+function handleTap(map: MapLibre, e: MapMouseEvent) {
+  const touch = touchLike(e.originalEvent)
+  const hits = hitsAt(map, e, touch ? 22 : 9)
+  const store = useStore.getState()
+  if (hits.length === 0) {
+    if (store.selection?.kind === 'item' || store.picks.length > 0) {
+      store.select(null)
+      useStore.setState({ picks: [] })
+    } else store.select({ kind: 'point', lat: e.lngLat.lat, lon: e.lngLat.wrap().lng })
+    return
   }
-  if (next) map.setFeatureState(next, { hover: true })
-  hovered = next
-}
-
-function addSelectionLayer(map: MapLibre) {
-  map.addSource('selection', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-  map.addLayer({
-    id: 'selection-ring',
-    type: 'circle',
-    source: 'selection',
-    metadata: { pantau: 'selection' },
-    paint: {
-      'circle-radius': 16,
-      'circle-color': 'rgba(0,0,0,0)',
-      'circle-stroke-width': 2.5,
-      'circle-stroke-color': cssVar('--ink'),
-    },
-  })
-}
-
-export function MapPlaceholder() {
-  return <div className={styles.placeholder} aria-hidden="true" />
+  const near = hits.filter((h) => h.distance <= hits[0].distance + (touch ? 9 : 4))
+  if (near.length === 1) store.select({ kind: 'item', layer: near[0].layer, id: near[0].id })
+  else if (near.length > MAX_PICKS && map.getZoom() < 12) camera.go([e.lngLat.lng, e.lngLat.lat], map.getZoom() + 2.5)
+  else store.offer(near.slice(0, MAX_PICKS))
 }
 
 export function MapView({ children }: { children: ReactNode }) {
   const container = useRef<HTMLDivElement>(null)
-  const camera = useRef(initialCamera())
   const [map, setMap] = useState<MapLibre | null>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const theme = useStore((s) => s.theme)
-  const flyTo = useStore((s) => s.flyTo)
+  const tilted = useStore((s) => s.tilted)
 
   useEffect(() => {
     if (!container.current) return
+    const from = openedAt
     const instance = new MapLibre({
       container: container.current,
-      style: buildStyle(basemapPalettes[useStore.getState().theme]),
-      ...camera.current,
-      minZoom: 2,
-      maxZoom: 17,
+      style: buildStyle(useStore.getState().theme),
+      center: from?.center ?? [118, -2.5],
+      zoom: from?.zoom ?? 3,
+      minZoom: 1.6,
+      maxZoom: 17.5,
+      maxPitch: 75,
       hash: 'view',
-      attributionControl: { compact: true },
-      dragRotate: false,
-      pitchWithRotate: false,
+      attributionControl: false,
       fadeDuration: 0,
+      pixelRatio: Math.min(devicePixelRatio, 2),
     })
     instance.touchZoomRotate.disableRotation()
+    camera.attach(instance)
+    if (import.meta.env.DEV) Object.assign(window, { pantauMap: instance, pantauStore: useStore, pantauCamera: camera })
+    if (!from) {
+      camera.fit(INDONESIA, 0)
+      if (!useStore.getState().selection && !prefersReducedMotion()) instance.jumpTo({ zoom: instance.getZoom() - 0.9 })
+    }
 
-    const publishView = () => {
+    let publishedAt = 0
+    let publishTimer = 0
+    const publish = () => {
+      publishedAt = performance.now()
       const b = instance.getBounds()
       const c = instance.getCenter()
-      useStore.getState().setView({
-        center: [c.lng, c.lat],
-        zoom: instance.getZoom(),
-        bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
-      })
+      useStore.getState().setView({ center: [c.lng, c.lat], zoom: instance.getZoom(), bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] })
+    }
+    const publishSoon = () => {
+      clearTimeout(publishTimer)
+      const wait = camera.following ? VIEW_EVERY_MS - (performance.now() - publishedAt) : 0
+      if (wait <= 0) publish()
+      else publishTimer = window.setTimeout(publish, wait)
+    }
+
+    let terrainOff = false
+    const updateTerrain = () => {
+      const wanted = !terrainOff && instance.getPitch() > TERRAIN_PITCH && instance.getZoom() >= TERRAIN_ZOOM
+      const has = !!instance.getTerrain()
+      if (wanted && !has) instance.setTerrain({ source: 'terrain-dem', exaggeration: 1.35 })
+      else if (!wanted && has && !instance.isMoving()) instance.setTerrain(null)
+    }
+
+    const frames: number[] = []
+    let lastFrame = 0
+    const watchFrames = () => {
+      const now = performance.now()
+      if (now - lastFrame < 200) frames.push(now - lastFrame)
+      lastFrame = now
+      if (!instance.getTerrain()) frames.length = 0
+      if (frames.length < 60) return
+      const mean = frames.reduce((sum, ms) => sum + ms, 0) / frames.length
+      frames.length = 0
+      if (mean > SLOW_FRAME_MS) {
+        terrainOff = true
+        updateTerrain()
+      }
     }
 
     instance.once('load', () => {
       registerIcons(instance)
-      addSelectionLayer(instance)
-      installMotion(instance)
-      publishView()
+      instance.addSource('selection', { type: 'geojson', data: emptyCollection })
+      publish()
       setMap(instance)
+      if (!from && !useStore.getState().selection) camera.fit(INDONESIA, 1500)
     })
+    instance.on('moveend', () => {
+      publishSoon()
+      if (!camera.following) updateTerrain()
+    })
+    instance.on('rotateend', () => {
+      const bearing = Math.round(instance.getBearing())
+      if (useStore.getState().bearing !== bearing) useStore.setState({ bearing })
+    })
+    instance.on('pitchend', () => {
+      const on = instance.getPitch() > 12
+      if (useStore.getState().tilted !== on) useStore.setState({ tilted: on })
+    })
+    instance.on('render', watchFrames)
 
-    instance.on('moveend', publishView)
-
+    const hover = matchMedia('(hover: hover)').matches
     instance.on('mousemove', (e: MapMouseEvent) => {
-      const feature = hitFeature(instance, e)
-      instance.getCanvas().style.cursor = feature ? 'pointer' : ''
-      setHover(instance, feature)
-      const title = feature?.properties?.title
-      setTooltip(feature && title ? { x: e.point.x, y: e.point.y, text: String(title) } : null)
+      if (!hover) return
+      const hit = hitsAt(instance, e, 7)[0]
+      instance.getCanvas().style.cursor = hit ? 'pointer' : ''
+      setTooltip(hit ? { x: e.point.x, y: e.point.y, text: hit.title } : null)
     })
-
-    instance.on('mouseout', () => {
-      setTooltip(null)
-      setHover(instance, undefined)
-    })
-
-    instance.on('click', (e: MapMouseEvent) => {
-      const feature = hitFeature(instance, e)
-      const { select } = useStore.getState()
-      if (feature) {
-        const owner = interactiveLayers.get(feature.layer.id)
-        const id = feature.properties?.id
-        if (owner && id !== undefined) {
-          select({ kind: 'item', layer: owner, id: String(id) })
-          revealUnderPanel(instance, e)
-          return
-        }
-      }
-      if (useStore.getState().selection) select(null)
-      else {
-        select({ kind: 'point', lat: e.lngLat.lat, lon: e.lngLat.lng })
-        revealUnderPanel(instance, e)
-      }
-    })
+    instance.on('mouseout', () => setTooltip(null))
+    instance.on('movestart', () => setTooltip(null))
+    instance.on('click', (e: MapMouseEvent) => handleTap(instance, e))
 
     return () => {
+      clearTimeout(publishTimer)
       setMap(null)
+      camera.detach()
       instance.remove()
     }
   }, [])
 
   const appliedTheme = useRef(theme)
   useEffect(() => {
-    if (!map) return
-    if (appliedTheme.current !== theme) applyBasemap(map, basemapPalettes[theme])
+    if (!map || appliedTheme.current === theme) return
     appliedTheme.current = theme
-    map.setPaintProperty('selection-ring', 'circle-stroke-color', cssVar('--ink'))
+    applyBasemap(map, theme)
+    registerIcons(map)
   }, [map, theme])
+
+  useEffect(() => {
+    if (!map) return
+    map.addLayer({
+      id: 'selection-ring',
+      type: 'symbol',
+      source: 'selection',
+      metadata: { pantau: 'selection' },
+      layout: {
+        'icon-image': ['get', 'icon'],
+        'icon-anchor': ['match', ['get', 'icon'], 'pin-pin', 'bottom', 'center'],
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,
+      },
+    })
+  }, [map])
+
+  const firstTilt = useRef(true)
+  useEffect(() => {
+    if (!map) return
+    if (firstTilt.current) {
+      firstTilt.current = false
+      return
+    }
+    if (map.getPitch() > 12 !== tilted) camera.tilt(tilted)
+  }, [map, tilted])
 
   const selection = useStore((s) => s.selection)
   useEffect(() => {
     if (!map || selection?.kind === 'item') return
     const source = map.getSource('selection') as GeoJSONSource | undefined
+    if (!selection) {
+      source?.setData(emptyCollection)
+      camera.release()
+      return
+    }
     source?.setData({
       type: 'FeatureCollection',
-      features:
-        selection?.kind === 'point'
-          ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [selection.lon, selection.lat] }, properties: {} }]
-          : [],
+      features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [selection.lon, selection.lat] }, properties: { icon: 'pin-pin' } }],
     })
-    mapHooks.selection(selection?.kind === 'point' ? [selection.lon, selection.lat] : null)
+    settle(selection, [selection.lon, selection.lat])
   }, [map, selection])
-
-  useEffect(() => {
-    if (!map || !flyTo) return
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-    map.flyTo({ center: [flyTo.lon, flyTo.lat], zoom: flyTo.zoom ?? Math.max(map.getZoom(), 7), animate: !reduce, duration: 900 })
-  }, [map, flyTo])
 
   return (
     <div className={styles.wrap}>
       <div ref={container} className={styles.map} role="region" aria-label="Map of Indonesia" />
-      {!map && <MapPlaceholder />}
-      <MapContext.Provider value={map}>
-        {children}
-        {map && <MapControls map={map} />}
-      </MapContext.Provider>
+      <MapContext.Provider value={map}>{children}</MapContext.Provider>
       {tooltip && <MapTooltip {...tooltip} />}
     </div>
   )

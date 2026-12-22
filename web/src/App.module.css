@@ -1,25 +1,10 @@
 .app {
-  position: relative;
-  height: 100dvh;
-  overflow: hidden;
+  position: fixed;
+  inset: 0;
+  overflow: clip;
 }
 
-.stage {
-  position: absolute;
-  top: var(--topbar-h);
-  left: var(--rail-w);
-  right: 0;
-  bottom: 0;
-}
-
-@media (max-width: 900px) {
-  .stage {
-    left: 0;
-    bottom: 52px;
-  }
-}
-
-.mapFallback {
+.map {
   position: absolute;
   inset: 0;
   background: var(--map-water);

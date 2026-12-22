@@ -1,0 +1,60 @@
+import { distanceKm, type LonLat } from '../lib/geo.ts'
+
+export interface Leg {
+  from: LonLat
+  to: LonLat
+}
+
+export interface FlightState {
+  at: LonLat
+  altFt: number | null
+  ground: boolean
+  speedKt?: number
+  vertFpm?: number
+}
+
+export type Phase = 'ground' | 'climbing' | 'cruising' | 'descending'
+
+const CRUISE_KT: Record<string, number> = { heavy: 480, jet: 445, prop: 270, light: 140, heli: 130, dot: 420 }
+const APPROACH_MIN = 10
+const NEAR_KM = 200
+
+export function phaseOf(state: FlightState, leg?: Leg): Phase {
+  if (state.ground) return 'ground'
+  const climb = state.vertFpm ?? 0
+  if (climb > 400) return 'climbing'
+  if (climb < -400) return 'descending'
+  const alt = state.altFt ?? 30_000
+  if (alt >= 15_000 || !leg) return 'cruising'
+  const total = distanceKm(leg.from, leg.to)
+  if (alt > total * 45) return 'cruising'
+  return distanceKm(state.at, leg.from) < distanceKm(state.at, leg.to) ? 'climbing' : 'descending'
+}
+
+export function progressOf(state: FlightState, leg: Leg): { total: number; left: number; share: number } {
+  const total = distanceKm(leg.from, leg.to)
+  const left = Math.min(distanceKm(state.at, leg.to), total)
+  return { total, left, share: total > 0 ? 1 - left / total : 1 }
+}
+
+export function minutesLeft(state: FlightState, leg: Leg, shape: string): number | undefined {
+  if (state.ground || !state.speedKt || state.speedKt < 60) return undefined
+  const { left } = progressOf(state, leg)
+  const phase = phaseOf(state, leg)
+  const landing = phase === 'descending' && left < NEAR_KM
+  const knots = landing ? state.speedKt : Math.max(state.speedKt, CRUISE_KT[shape] ?? CRUISE_KT.jet)
+  const minutes = (left / (knots * 1.852)) * 60 + (landing ? 4 : APPROACH_MIN)
+  return minutes < 20 * 60 ? Math.round(minutes) : undefined
+}
+
+export function smoothArrival(previous: number | undefined, next: number): number {
+  if (previous === undefined || Math.abs(next - previous) > 20 * 60_000) return next
+  return previous + (next - previous) * 0.25
+}
+
+export function durationText(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return m ? `${h} h ${m} min` : `${h} h`
+}

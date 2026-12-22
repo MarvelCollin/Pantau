@@ -100,7 +100,7 @@ test('turns through north the short way', () => {
 })
 
 test('draws often only when the movement is visible', () => {
-  assert.equal(frameInterval(230, -6, 3), 1000)
+  assert.equal(frameInterval(230, -6, 2), 5000)
   assert.ok(frameInterval(230, -6, 12) < 60)
-  assert.equal(frameInterval(0, -6, 12), 1000)
+  assert.equal(frameInterval(0, -6, 12), 5000)
 })

@@ -1,0 +1,245 @@
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { MapPin } from '@phosphor-icons/react'
+import { useAircraftVersion } from '../layers/flights'
+import { prefetchLayer } from '../layers/prefetch'
+import { getEnvelope, getJson } from '../lib/api'
+import { queryClient } from '../lib/query'
+import { camera } from '../map/camera'
+import { useStore } from '../state/store'
+import { LayerMark } from '../ui/Mark'
+import { geoResults, localResults, viewLayers, type GeoHit, type Result } from './results'
+import styles from './Search.module.css'
+
+const EXAMPLES = ['Jakarta', 'Merapi', 'Garuda', 'Banjir', 'Gempa', 'Malioboro']
+const GEO_BELOW = 6
+const TYPING_MS = 280
+
+export function warmSearch() {
+  for (const id of ['volcanoes', 'cameras', 'quakes', 'reports'] as const) prefetchLayer(id)
+  queryClient.prefetchQuery({
+    queryKey: ['flights', 'overview'],
+    queryFn: ({ signal }) => getEnvelope('/api/flights/overview', signal),
+    staleTime: 40_000,
+  })
+}
+
+function useSettled(value: string, ms: number): string {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms)
+    return () => clearTimeout(timer)
+  }, [value, ms])
+  return settled
+}
+
+function useCacheTick(): number {
+  const [tick, setTick] = useState(0)
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.type === 'updated' && event.action.type === 'success') setTick((t) => t + 1)
+      }),
+    [],
+  )
+  return tick
+}
+
+function useResults(text: string) {
+  const planes = useAircraftVersion()
+  const tick = useCacheTick()
+  const local = useMemo(() => localResults(text), [text, planes, tick])
+  const settled = useSettled(text.trim(), TYPING_MS)
+  const strong = local.filter((r) => r.score >= 80).length
+  const geo = useQuery({
+    queryKey: ['geocode', settled.toLowerCase()],
+    queryFn: ({ signal }) =>
+      getJson<{ results?: GeoHit[] }>(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(settled)}&count=10&language=id&countryCode=ID`, signal),
+    enabled: settled.length >= 3 && strong < GEO_BELOW && !/^\w{2,3}\s?\d+$/.test(settled),
+    staleTime: 24 * 3600_000,
+    placeholderData: keepPreviousData,
+  })
+  const fresh = settled === text.trim()
+  const far = useMemo(() => (fresh ? geoResults(geo.data?.results ?? [], local) : []), [geo.data, local, fresh])
+  return { results: [...local, ...far], searching: !fresh || geo.isFetching, failed: geo.isError }
+}
+
+function choose(r: Result) {
+  const store = useStore.getState()
+  const { target } = r
+  if (target.kind === 'item') store.select({ kind: 'item', layer: target.layer, id: target.id }, -1)
+  else if (target.kind === 'place') store.select({ kind: 'point', lat: target.lat, lon: target.lon }, target.zoom)
+  else {
+    if (target.kind === 'layer') store.setLayers([...new Set([...store.enabled, ...viewLayers(target.layer)])])
+    else {
+      if (!store.enabled.includes('flights')) store.toggleLayer('flights')
+      store.setAirportFilter(target.filter)
+      camera.go([target.lon, target.lat], 6)
+    }
+    store.open('home')
+  }
+}
+
+export interface SearchState {
+  text: string
+  setText: (text: string) => void
+  input: RefObject<HTMLInputElement | null>
+  listId: string
+  active: number
+  results: Result[]
+  searching: boolean
+  failed: boolean
+  onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void
+  finish: (r: Result) => void
+  setActive: (i: number) => void
+}
+
+export function useSearch(close: () => void): SearchState {
+  const [text, setRaw] = useState('')
+  const [active, setActive] = useState(0)
+  const input = useRef<HTMLInputElement>(null)
+  const listId = useId()
+  const { results, searching, failed } = useResults(text)
+  const open = useStore((s) => s.searching)
+
+  useEffect(() => {
+    if (!open) setRaw('')
+  }, [open])
+
+  const finish = (r: Result) => {
+    choose(r)
+    useStore.setState({ searching: false })
+    input.current?.blur()
+  }
+
+  return {
+    text,
+    setText: (next) => {
+      setRaw(next)
+      setActive(0)
+    },
+    input,
+    listId,
+    active: Math.min(active, Math.max(0, results.length - 1)),
+    results,
+    searching,
+    failed,
+    setActive,
+    finish,
+    onKeyDown: (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setActive((a) => Math.min(results.length - 1, a + 1))
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setActive((a) => Math.max(0, a - 1))
+      } else if (e.key === 'Enter') {
+        e.preventDefault()
+        const picked = results[active] ?? results[0]
+        if (picked) finish(picked)
+      } else if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        if (text) setRaw('')
+        else {
+          input.current?.blur()
+          close()
+        }
+      }
+    },
+  }
+}
+
+export function SearchInput({ search, placeholder, onFocus }: { search: SearchState; placeholder: string; onFocus?: () => void }) {
+  const listed = search.results.length > 0
+  return (
+    <input
+      ref={search.input}
+      className={styles.input}
+      type="text"
+      name="pantau-search"
+      role="combobox"
+      aria-label="Search a place, flight, volcano, road camera or word such as gempa"
+      aria-expanded={listed}
+      aria-controls={search.listId}
+      aria-autocomplete="list"
+      aria-activedescendant={listed ? `${search.listId}-${search.active}` : undefined}
+      placeholder={placeholder}
+      value={search.text}
+      onChange={(e) => search.setText(e.target.value)}
+      onFocus={(e) => {
+        warmSearch()
+        e.currentTarget.select()
+        onFocus?.()
+      }}
+      onKeyDown={search.onKeyDown}
+      autoComplete="off"
+      autoCorrect="off"
+      spellCheck={false}
+      enterKeyHint="search"
+    />
+  )
+}
+
+export function SearchResults({ search }: { search: SearchState }) {
+  const { results, listId, active, text } = search
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    list.current?.children[active]?.scrollIntoView({ block: 'nearest' })
+  }, [active])
+  const typed = text.trim().length >= 2
+
+  if (!typed)
+    return (
+      <div className={styles.start}>
+        <p>Any city or village, a flight number, an airline, a volcano, a street. Indonesian words work too.</p>
+        <div className={styles.examples}>
+          {EXAMPLES.map((word) => (
+            <button
+              key={word}
+              type="button"
+              onClick={() => {
+                search.setText(word)
+                search.input.current?.focus()
+              }}
+            >
+              {word}
+            </button>
+          ))}
+        </div>
+      </div>
+    )
+
+  return (
+    <>
+      <p className="sr-only" role="status">
+        {search.searching ? 'Searching' : `${results.length} results`}
+      </p>
+      {results.length === 0 && (
+        <p className={styles.empty}>
+          {search.searching ? 'Searching' : search.failed ? 'Place search is not answering. Flights, volcanoes and cities still work.' : `Nothing found for “${text.trim()}”. Check the spelling or try a bigger place nearby.`}
+        </p>
+      )}
+      <ul ref={list} id={listId} role="listbox" aria-label="Search results" className={styles.list}>
+        {results.map((r, i) => (
+          <li
+            key={r.key}
+            id={`${listId}-${i}`}
+            role="option"
+            aria-selected={i === active}
+            className={styles.option}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => search.finish(r)}
+            onPointerMove={() => search.setActive(i)}
+          >
+            <span className={styles.mark}>{r.layer ? <LayerMark id={r.layer} size={26} /> : <MapPin size={24} weight="fill" aria-hidden="true" />}</span>
+            <span className={styles.text}>
+              <span className={styles.label}>{r.label}</span>
+              <span className={styles.hint}>{r.hint}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}

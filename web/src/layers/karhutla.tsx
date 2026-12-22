@@ -1,17 +1,17 @@
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import type { FeatureCollection } from 'geojson'
-import { formatAgo, formatCoord, formatNumber, formatWib } from '../lib/format'
-import { useLayerOn } from '../state/store'
-import { useMapLayer } from '../map/useMapLayer'
-import { useMap } from '../map/context'
-import { prefersReducedMotion } from '../lib/motion'
+import { formatAgo, formatCoord, formatNumber, plural } from '../lib/format'
+import { distanceKm, type LonLat } from '../lib/geo'
+import { dateAt, zoneAt } from '../lib/time'
+import { dotLayers } from '../map/marks'
+import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
-import { cssVar } from '../theme'
+import { useLayerOn } from '../state/store'
+import { DetailHeader, ExternalLink, Facts, Gone, Lead, Notice, Section, StaleNote } from '../ui/Detail'
+import { Nearby } from '../ui/Nearby'
+import { hotspotKey } from './facts'
 import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
-import { DetailHeader, ExternalLink, Facts, Gone, Lead, Section } from '../ui/Detail'
-import styles from '../ui/Detail.module.css'
-import { distanceKm } from './trails'
 
 export type Place = [village: string, district: string, regency: string, province: string]
 
@@ -19,7 +19,7 @@ export type KarhutlaHotspot = [
   lat: number,
   lon: number,
   confidence: 'l' | 'm' | 'h',
-  satellite: 'm' | 's' | 'n',
+  satellite: 'm' | 's' | 'n' | 'n21',
   time: number,
   place: number,
   detections: number,
@@ -39,15 +39,9 @@ export interface Karhutla {
   volcanoes?: Record<string, NearVolcano>
 }
 
-export const confidenceNames = { l: 'Low', m: 'Medium', h: 'High' }
+const confidenceNames = { l: 'Low', m: 'Medium', h: 'High' }
 
-const satelliteNames = { m: 'Terra or Aqua, MODIS', s: 'Suomi NPP, VIIRS', n: 'NOAA-20, VIIRS' }
-
-const GLOW_MS = 1400
-
-export function hotspotId(h: KarhutlaHotspot) {
-  return `${h[0]},${h[1]},${h[4]}`
-}
+const satelliteNames = { m: 'Terra or Aqua, MODIS', s: 'Suomi NPP, VIIRS', n: 'NOAA-20, VIIRS', n21: 'NOAA-21, VIIRS' }
 
 export function useKarhutla(enabled = true) {
   return useEnvelope<Karhutla>({ key: 'karhutla', path: '/api/karhutla', enabled, staleMs: 15 * 60_000, pollMs: 15 * 60_000 })
@@ -57,25 +51,30 @@ export function isVolcanic(h: KarhutlaHotspot) {
   return Boolean(h[7])
 }
 
-export function provinceTotals(data: Karhutla, confidence?: KarhutlaHotspot[2]) {
-  const totals = new Map<string, { province: string; count: number; lat: number; lon: number }>()
+export interface ProvinceFires {
+  province: string
+  high: number
+  strongest: KarhutlaHotspot
+}
+
+export function provinceFires(data: Karhutla): ProvinceFires[] {
+  const rows = new Map<string, ProvinceFires>()
   for (const h of data.hotspots) {
-    if (isVolcanic(h) || (confidence && h[2] !== confidence)) continue
-    const province = data.places[h[5]]?.[3] || 'Unknown province'
-    const row = totals.get(province) ?? { province, count: 0, lat: 0, lon: 0 }
-    row.count++
-    row.lat += h[0]
-    row.lon += h[1]
-    totals.set(province, row)
+    if (isVolcanic(h) || h[2] !== 'h') continue
+    const province = data.places[h[5]]?.[3]
+    if (!province) continue
+    const row = rows.get(province)
+    if (!row) rows.set(province, { province, high: 1, strongest: h })
+    else {
+      row.high++
+      if (h[6] > row.strongest[6]) row.strongest = h
+    }
   }
-  return [...totals.values()]
-    .map((r) => ({ ...r, lat: r.lat / r.count, lon: r.lon / r.count }))
-    .sort((a, b) => b.count - a.count)
+  return [...rows.values()].sort((a, b) => b.high - a.high)
 }
 
 function placeLabel(place: Place | undefined) {
-  if (!place) return 'Indonesia'
-  return place[0] || place[1] || place[2] || place[3] || 'Indonesia'
+  return place?.find(Boolean) ?? 'Indonesia'
 }
 
 function KarhutlaLayer() {
@@ -95,11 +94,11 @@ function KarhutlaLayer() {
             type: 'Feature',
             geometry: { type: 'Point', coordinates: [h[1], h[0]] },
             properties: {
-              id: hotspotId(h),
+              id: hotspotKey(h),
               conf: volcano ? 'v' : h[2],
               rank: volcano ? -1 : h[2] === 'h' ? 2 : h[2] === 'm' ? 1 : 0,
               title: volcano
-                ? `Heat on ${volcano.name}, likely volcanic, not a forest fire`
+                ? `Volcano heat on ${volcano.name}`
                 : `Hotspot in ${placeLabel(place)}${place?.[2] ? `, ${place[2]}` : ''}, ${confidenceNames[h[2]].toLowerCase()} confidence`,
             },
           }
@@ -108,63 +107,41 @@ function KarhutlaLayer() {
     [payload],
   )
 
-  const specs = useMemo(() => {
-    const color = ['match', ['get', 'conf'], 'h', cssVar('--lvl-4'), 'm', cssVar('--lvl-3'), 'v', cssVar('--muted'), cssVar('--lvl-2')]
+  const specs = useMemo<LayerSpec[]>(() => {
+    const byConfidence = (high: number, medium: number, low: number) => ['match', ['get', 'conf'], 'h', high, 'm', medium, low]
     return [
       {
         id: 'karhutla-glow',
-        type: 'circle' as const,
+        type: 'circle',
         filter: ['==', ['get', 'conf'], 'h'],
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 5, 9, 18],
-          'circle-color': cssVar('--lvl-4'),
-          'circle-blur': 0.9,
-          'circle-opacity': 0.12,
-          'circle-opacity-transition': { duration: GLOW_MS, delay: 0 },
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 9, 9, 26],
+          'circle-color': palette.v('--lvl-4'),
+          'circle-blur': 1,
+          'circle-opacity': 0.3,
         },
-      },
-      {
-        id: 'karhutla-dot',
-        type: 'circle' as const,
-        layout: { 'circle-sort-key': ['get', 'rank'] },
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, ['match', ['get', 'conf'], 'h', 3, 'm', 2.2, 1.6], 9, ['match', ['get', 'conf'], 'h', 8, 'm', 6, 5]],
-          'circle-color': color,
-          'circle-opacity': ['match', ['get', 'conf'], 'v', 0.6, 0.9],
-          'circle-stroke-color': palette.halo,
-          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, 0.5, 9, 1.5],
+      } as LayerSpec,
+      ...dotLayers(
+        {
+          id: 'karhutla-dot',
+          radius: ['interpolate', ['linear'], ['zoom'], 3, byConfidence(3.4, 2.4, 1.8), 9, byConfidence(9, 7, 5.5)],
+          color: ['match', ['get', 'conf'], 'h', palette.v('--lvl-4'), 'm', palette.v('--lvl-3'), 'v', palette.v('--muted'), palette.v('--lvl-2')],
+          sortKey: ['get', 'rank'],
         },
-      },
+        palette,
+      ),
     ]
   }, [palette])
 
-  useMapLayer({
-    owner: 'karhutla',
-    sourceId: 'karhutla',
-    source: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, buffer: 32 },
-    layers: specs as never,
-    data,
-    visible: on,
-    interactive: ['karhutla-dot'],
-  })
+  useMapLayer({ owner: 'karhutla', sourceId: 'karhutla', layers: specs, data, visible: on, interactive: ['karhutla-dot'], belowLabels: 'dots' })
 
-  const map = useMap()
-  useEffect(() => {
-    if (!map || !on || prefersReducedMotion()) return
-    let bright = false
-    const timer = setInterval(() => {
-      if (document.visibilityState !== 'visible' || !map.getLayer('karhutla-glow')) return
-      bright = !bright
-      map.setPaintProperty('karhutla-glow', 'circle-opacity', bright ? 0.5 : 0.12)
-    }, GLOW_MS)
-    return () => clearInterval(timer)
-  }, [map, on])
-
-  const fires = useMemo(() => payload?.hotspots.filter((h) => !isVolcanic(h)), [payload])
-  const high = useMemo(() => fires?.filter((h) => h[2] === 'h').length, [fires])
+  const counts = useMemo(() => {
+    const fires = payload?.hotspots.filter((h) => !isVolcanic(h))
+    return fires && { all: fires.length, high: fires.filter((h) => h[2] === 'h').length }
+  }, [payload])
   useLayerStatus('karhutla', on, query, {
-    count: fires?.length,
-    note: high !== undefined ? `in 24 hours, ${formatNumber(high)} high confidence` : 'in 24 hours',
+    count: counts?.all,
+    note: counts ? `hotspots in 24 hours, ${formatNumber(counts.high)} sure` : undefined,
     staleAfterMs: 2 * 3600_000,
   })
   return null
@@ -173,45 +150,44 @@ function KarhutlaLayer() {
 function KarhutlaDetail({ id }: { id: string }) {
   const { data } = useKarhutla()
   const payload = data?.items
-  const h = payload?.hotspots.find((i) => hotspotId(i) === id)
-  if (!payload || !h) return <Gone layer="karhutla" loading={!payload} />
+  const h = payload?.hotspots.find((i) => hotspotKey(i) === id)
+  if (!payload || !h) return <Gone layer="karhutla" loading={payload ? false : undefined} />
   const place = payload.places[h[5]]
   const time = h[4] * 1000
+  const here: LonLat = [h[1], h[0]]
   const regency = place?.[2]
-  const province = place?.[3]
-  const inRegency = regency ? payload.hotspots.filter((o) => !isVolcanic(o) && payload.places[o[5]]?.[2] === regency && payload.places[o[5]]?.[3] === province) : []
-  const highInRegency = inRegency.filter((o) => o[2] === 'h').length
+  const inRegency = regency ? payload.hotspots.filter((o) => !isVolcanic(o) && payload.places[o[5]]?.[2] === regency && payload.places[o[5]]?.[3] === place[3]) : []
+  const high = inRegency.filter((o) => o[2] === 'h').length
   const volcano = h[7] ? payload.volcanoes?.[h[7]] : undefined
-  const volcanoKm = volcano ? distanceKm([h[1], h[0]], [volcano.lon, volcano.lat]) : 0
+  const km = volcano ? distanceKm(here, [volcano.lon, volcano.lat]) : 0
 
   return (
     <>
       <DetailHeader
         layer="karhutla"
-        title={volcano ? `Heat on ${volcano.name}` : `Hotspot in ${placeLabel(place)}`}
-        subtitle={`${formatWib(time)}, ${formatAgo(time)}`}
+        kind={volcano ? 'Volcano heat' : undefined}
+        title={volcano ? `Heat on ${volcano.name}` : placeLabel(place)}
+        subtitle={`${formatAgo(time)}, ${dateAt(time, zoneAt(h[1], h[0]))}`}
       />
-      {volcano && (
-        <p className={styles.note}>
-          {`This spot is ${volcanoKm < 1 ? 'less than 1' : formatNumber(Math.round(volcanoKm))} km from the summit of ${volcano.name}, which is at alert level ${['I', 'II', 'III', 'IV'][volcano.level - 1]}. The heat is most likely lava or the crater, not a forest or land fire, so it is left out of the karhutla counts.`}
-        </p>
-      )}
-      {regency && !volcano && (
-        <Lead
-          value={formatNumber(inRegency.length)}
-          unit="hotspots"
-          label={`in ${regency} over the last 24 hours, ${formatNumber(highInRegency)} of them high confidence`}
-        />
+      <StaleNote layer="karhutla" />
+      {volcano ? (
+        <>
+          <Notice>
+            {`This is most likely lava or the crater, not a forest fire. It is ${km < 1 ? 'less than 1' : Math.round(km)} km from the summit, so it is left out of the fire counts.`}
+          </Notice>
+          <Nearby title="The volcano" layer="volcanoes" items={[{ id: h[7]!, label: volcano.name, sub: `Alert level ${volcano.level} of 4` }]} />
+        </>
+      ) : (
+        regency && <Lead value={formatNumber(inRegency.length)} unit={inRegency.length === 1 ? 'hotspot' : 'hotspots'} label={`in ${regency} in 24 hours, ${formatNumber(high)} of them high confidence`} />
       )}
       <Facts
         rows={[
-          ['Confidence', confidenceNames[h[2]]],
+          ['Confidence', `${confidenceNames[h[2]]}${h[2] === 'h' ? ', very likely a real fire' : h[2] === 'l' ? ', may be a hot roof or sun glare' : ''}`],
           ['Village', place?.[0]],
           ['District', place?.[1]],
-          ['Regency or city', place?.[2]],
+          ['Regency', place?.[2]],
           ['Province', place?.[3]],
-          ['Satellite', satelliteNames[h[3]]],
-          ['Detections at this spot', h[6] > 1 ? `${h[6]} passes` : undefined],
+          ['Seen by', `${satelliteNames[h[3]] ?? 'Satellite'}${h[6] > 1 ? `, ${plural(h[6], 'time')}` : ''}`],
           ['Location', <span className="num">{formatCoord(h[0], h[1])}</span>],
         ]}
       />

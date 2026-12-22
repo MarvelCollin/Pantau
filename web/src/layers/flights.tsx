@@ -1,55 +1,31 @@
-import { useEffect, useMemo, useState } from 'react'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { Feature, FeatureCollection } from 'geojson'
-import { getEnvelope, getJson, type Envelope } from '../lib/api'
-import { formatAgo, formatClock, formatCoord, formatNumber } from '../lib/format'
-import { useLayerOn, useStore } from '../state/store'
-import { useMapLayer } from '../map/useMapLayer'
-import { usePalette } from '../map/usePalette'
-import { cssVar } from '../theme'
-import { useLayerStatus } from './useLayerStatus'
-import { TrailBook, distanceKm, greatCircle, lineCoords } from './trails'
-import { DetailHeader, ExternalLink, Facts, Gone, Lead, Section } from '../ui/Detail'
-import styles from './flights.module.css'
-import { airlineName, flightNumber } from './airlines'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import type { Feature } from 'geojson'
+import { AirplaneTilt, Cube } from '@phosphor-icons/react'
+import { getEnvelope, getJson } from '../lib/api'
+import { formatAgo, formatCoord, formatNumber } from '../lib/format'
+import { greatCircle, type LonLat } from '../lib/geo'
+import { clockAt, zoneAt } from '../lib/time'
+import { useNow } from '../lib/useNow'
+import { camera } from '../map/camera'
 import { useMap } from '../map/context'
-
-export interface Flight {
-  hex: string
-  callsign?: string
-  reg?: string
-  type?: string
-  lat: number
-  lon: number
-  altFt: number | null
-  ground: boolean
-  speedKt?: number
-  track?: number
-  vertFpm?: number
-  squawk?: string
-  emergency?: string
-  military: boolean
-  seen: number
-  route?: { from: RouteAirport; to: RouteAirport; stops: number }
-}
-
-export interface RouteAirport {
-  code: string
-  iata?: string
-  name: string
-  city: string
-  country: string
-  lat: number
-  lon: number
-}
-
-export function routeLabel(f: Flight): string | undefined {
-  return f.route ? `${f.route.from.city} to ${f.route.to.city}` : undefined
-}
-
-export function servesAirport(f: Flight, code: string): boolean {
-  return f.route?.from.code === code || f.route?.to.code === code
-}
+import { settle } from '../map/focus'
+import { labelOffset, labelPaint } from '../map/marks'
+import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
+import { useMotionLoop } from '../map/useMotionLoop'
+import { usePalette } from '../map/usePalette'
+import { serverClock } from '../motion/clock'
+import { Tracker, frameInterval, type Fix } from '../motion/tracker'
+import { useLayerOn, useSelectedId, useStore } from '../state/store'
+import { Actions, ActionButton, DetailHeader, ExternalLink, Facts, Gone, More, Notice, Photo, Section, Stats } from '../ui/Detail'
+import { aircraft, planeShape, planeTone, routeLabel, servesAirport, type Aircraft, type Flight, type RouteAirport } from './aircraft'
+import { airlineName, flightNumber } from './airlines'
+import { typeLabel } from './aircraftTypes'
+import { durationText, minutesLeft, phaseOf, progressOf, smoothArrival, type FlightState, type Leg, type Phase } from './arrival'
+import { cellsFor } from './cells'
+import { TrailBook, trailLine } from './trails'
+import { useLayerStatus } from './useLayerStatus'
+import styles from './flights.module.css'
 
 interface Airport {
   iata_code?: string
@@ -61,13 +37,13 @@ interface Airport {
   longitude: number
 }
 
-interface Route {
-  airline?: { name: string; iata?: string; icao?: string; country?: string }
+interface KnownRoute {
+  airline?: { name: string }
   origin: Airport
   destination: Airport
 }
 
-interface Photo {
+interface PhotoInfo {
   src: string
   width: number
   height: number
@@ -75,56 +51,83 @@ interface Photo {
   photographer: string
 }
 
+const KNOT_MS = 0.514444
+const FOOT_M = 0.3048
+const DETAIL_IN = 6.2
+const DETAIL_OUT = 5.8
+const FADE_IN_MS = 300
+const TRAIL_MS = 15 * 60_000
+const EXAGGERATION = 1.35
+const FASTEST_FRAME_MS = 24
 
-const CELL = 5
-const DETAIL_ZOOM = 6
 const trails = new TrailBook()
+const tracker = new Tracker({ coastMs: 90_000, easeMs: 30_000, snapM: 2500 })
+const arrivals = new Map<string, number>()
 
-function project(f: Flight, seconds: number): [number, number] {
-  if (f.ground || !f.speedKt || f.track === undefined || seconds <= 0) return [f.lon, f.lat]
-  const t = Math.min(seconds, 90)
-  const km = f.speedKt * 1.852 * (t / 3600)
-  const rad = (f.track * Math.PI) / 180
-  const dLat = (km * Math.cos(rad)) / 111.32
-  const dLon = (km * Math.sin(rad)) / (111.32 * Math.cos((f.lat * Math.PI) / 180))
-  return [f.lon + dLon, f.lat + dLat]
+export function useAircraftVersion(): number {
+  return useSyncExternalStore(aircraft.subscribe, aircraft.snapshot)
 }
 
-function useFlightsData(on: boolean) {
+function toFix({ flight, at }: Aircraft): Fix {
+  return {
+    id: flight.hex,
+    lon: flight.lon,
+    lat: flight.lat,
+    at,
+    speed: (flight.speedKt ?? 0) * KNOT_MS,
+    course: flight.track ?? undefined,
+    moving: !flight.ground && typeof flight.track === 'number' && (flight.speedKt ?? 0) > 0,
+  }
+}
+
+function useFlightFeeds(on: boolean) {
   const view = useStore((s) => s.view)
-  const detailed = (view?.zoom ?? 0) >= DETAIL_ZOOM
-  const lat = view ? Math.round(view.center[1] / CELL) * CELL : 0
-  const lon = view ? ((((Math.round(view.center[0] / CELL) * CELL + 180) % 360) + 360) % 360) - 180 : 0
-  const query = useQuery({
-    queryKey: detailed ? ['flights', lat, lon] : ['flights', 'overview'],
-    queryFn: ({ signal }) => getEnvelope<Flight[]>(detailed ? `/api/flights?lat=${lat}&lon=${lon}` : '/api/flights/overview', signal),
-    enabled: on && view !== null,
-    staleTime: detailed ? 15_000 : 40_000,
-    refetchInterval: detailed ? 20_000 : 45_000,
-    gcTime: 5 * 60_000,
-    placeholderData: keepPreviousData,
+  const wasDetailed = useRef(false)
+  const zoom = view?.zoom ?? 0
+  const detailed = zoom >= (wasDetailed.current ? DETAIL_OUT : DETAIL_IN)
+  wasDetailed.current = detailed
+  const cells = useMemo(() => (detailed && view ? cellsFor(view) : []), [detailed, view])
+
+  const overview = useQuery({
+    queryKey: ['flights', 'overview'],
+    queryFn: ({ signal }) => getEnvelope<Flight[]>('/api/flights/overview', signal),
+    enabled: on,
+    staleTime: 40_000,
+    refetchInterval: (query) => (query.state.data?.missing ? 20_000 : detailed ? 90_000 : 45_000),
   })
-  const env = query.data
+  const near = useQueries({
+    queries: cells.map((cell) => ({
+      queryKey: ['flights', cell.lat, cell.lon],
+      queryFn: ({ signal }: { signal: AbortSignal }) => getEnvelope<Flight[]>(`/api/flights?lat=${cell.lat}&lon=${cell.lon}`, signal),
+      enabled: on,
+      staleTime: 15_000,
+      refetchInterval: 20_000,
+      gcTime: 60_000,
+    })),
+  })
+
+  const envelopes = [overview.data, ...near.map((q) => q.data)]
+  const stamp = envelopes.map((e) => e?.fetchedAt ?? 0).join(',')
   useEffect(() => {
-    if (!env) return
-    trails.record(
-      env.fetchedAt,
-      env.items.map((f) => ({ id: f.hex, lon: f.lon, lat: f.lat, t: env.fetchedAt - f.seen * 1000 })),
-    )
-  }, [env])
-  return { query, detailed }
+    const now = Date.now()
+    for (const envelope of envelopes) {
+      if (!envelope) continue
+      serverClock.observe(envelope.serverNow, now)
+      aircraft.ingest(envelope, now)
+    }
+  }, [stamp])
+
+  const answered = [...near].filter((q) => q.data).sort((a, b) => b.data!.fetchedAt - a.data!.fetchedAt)[0]
+  return answered ?? overview
 }
 
-function useRoute(callsign?: string) {
+function useKnownRoute(callsign?: string) {
   return useQuery({
     queryKey: ['route', callsign],
     queryFn: async ({ signal }) => {
       try {
-        const res = await getJson<{ response: { flightroute?: Route } | string }>(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(callsign!)}`, signal)
-        const route = typeof res.response === 'object' ? (res.response.flightroute ?? null) : null
-        const known = airlineName(callsign!)
-        if (route && known && route.airline?.name !== known) route.airline = { ...route.airline, name: known, country: undefined }
-        return route
+        const res = await getJson<{ response: { flightroute?: KnownRoute } | string }>(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(callsign!)}`, signal)
+        return typeof res.response === 'object' ? (res.response.flightroute ?? null) : null
       } catch {
         return null
       }
@@ -136,345 +139,410 @@ function useRoute(callsign?: string) {
   })
 }
 
-function airportOf(a: RouteAirport): Airport {
-  return { iata_code: a.iata, icao_code: a.code, name: a.name, municipality: a.city, country_name: a.country, latitude: a.lat, longitude: a.lon }
+function toRouteAirport(a: Airport): RouteAirport {
+  return { code: a.icao_code, iata: a.iata_code, name: a.name, city: a.municipality ?? a.name, country: a.country_name ?? '', lat: a.latitude, lon: a.longitude }
 }
 
-function resolveRoute(f: Flight | undefined, fallback: Route | null | undefined): Route | undefined {
-  if (!f) return undefined
-  if (f.route) {
-    const name = f.callsign ? airlineName(f.callsign) : undefined
-    return { airline: fallback?.airline ?? (name ? { name } : undefined), origin: airportOf(f.route.from), destination: airportOf(f.route.to) }
-  }
-  return fallback ?? undefined
+interface Trip {
+  from: RouteAirport
+  to: RouteAirport
+  leg: Leg
 }
 
-const lastSeen = new Map<string, { flight: Flight; at: number }>()
+function asTrip(from: RouteAirport, to: RouteAirport): Trip {
+  return { from, to, leg: { from: [from.lon, from.lat], to: [to.lon, to.lat] } }
+}
 
-function usePhoto(hex: string) {
-  return useQuery({
-    queryKey: ['photo', hex],
-    queryFn: ({ signal }) => getEnvelope<Photo | null>(`/api/flights/photo?hex=${hex}`, signal),
-    staleTime: 24 * 3600_000,
-    meta: { persist: true },
-  })
+function useTrip(flight?: Flight): Trip | undefined {
+  const known = useKnownRoute(flight && !flight.route ? flight.callsign : undefined).data
+  return useMemo(() => {
+    if (flight?.route) return asTrip(flight.route.from, flight.route.to)
+    if (!known || !flight) return undefined
+    const trip = asTrip(toRouteAirport(known.origin), toRouteAirport(known.destination))
+    const { total, left } = progressOf(stateOf(flight), trip.leg)
+    const flown = progressOf(stateOf(flight), { from: trip.leg.to, to: trip.leg.from }).left
+    return flown + left - total > Math.max(300, total * 0.25) ? undefined : trip
+  }, [flight, known])
+}
+
+function stateOf(f: Flight): FlightState {
+  return { at: [f.lon, f.lat], altFt: f.altFt, ground: f.ground, speedKt: f.speedKt, vertFpm: f.vertFpm }
+}
+
+function nameOf(f: Flight): string {
+  return flightNumber(f.callsign) ?? f.callsign ?? f.reg ?? f.hex.toUpperCase()
+}
+
+function titleOf(f: Flight): string {
+  const height = f.ground ? 'on the ground' : f.altFt !== null ? `${formatNumber(f.altFt)} ft` : ''
+  return [nameOf(f), routeLabel(f), height].filter(Boolean).join(', ')
 }
 
 function FlightsLayer() {
   const on = useLayerOn('flights')
-  const { query, detailed } = useFlightsData(on)
+  const feed = useFlightFeeds(on)
+  const version = useAircraftVersion()
   const palette = usePalette()
-  const color = palette.color('flights')
   const view = useStore((s) => s.view)
-  const selected = useStore((s) => (s.selection?.kind === 'item' && s.selection.layer === 'flights' ? s.selection.id : null))
-  const [tick, setTick] = useState(() => Date.now())
-  const env = query.data
-  const selectedFlight = selected ? env?.items.find((f) => f.hex === selected) : undefined
-  const fallbackRoute = useRoute(selectedFlight && !selectedFlight.route ? selectedFlight.callsign : undefined).data
-  const route = resolveRoute(selectedFlight, fallbackRoute)
+  const selected = useSelectedId('flights')
   const filter = useStore((s) => s.airportFilter)
-  const follow = useStore((s) => s.followFlight)
+  const follow = useStore((s) => s.follow)
+  const tilted = useStore((s) => s.tilted)
   const map = useMap()
+  const chosen = selected ? aircraft.get(selected)?.flight : undefined
+  const trip = useTrip(chosen)
 
-  const animate = (view?.zoom ?? 0) >= 6.5 || selected !== null
   useEffect(() => {
-    if (!on || !animate) return
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') setTick(Date.now())
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [on, animate])
+    const now = Date.now()
+    const live = aircraft.live(now)
+    const kept = selected ? aircraft.get(selected) : undefined
+    const all = kept && !live.includes(kept) ? [...live, kept] : live
+    tracker.update(all.map(toFix), serverClock.now(now))
+    trails.record(
+      live.map(({ flight, at }) => ({ id: flight.hex, lon: flight.lon, lat: flight.lat, t: at, course: flight.ground ? null : flight.track })),
+      now,
+    )
+  }, [version, selected])
 
-  const data = useMemo<FeatureCollection>(() => {
-    const features: Feature[] = []
-    if (!env) return { type: 'FeatureCollection', features }
-    for (const f of env.items) {
-      if (filter && f.hex !== selected && !servesAirport(f, filter.code)) continue
-      const coords = project(f, (tick - env.fetchedAt) / 1000 + f.seen)
-      features.push({
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: coords },
-        properties: {
-          id: f.hex,
-          role: 'plane',
-          track: f.track ?? 0,
-          kind: f.emergency ? 'emergency' : f.military ? 'military' : f.ground ? 'ground' : 'air',
-          label: f.callsign ?? f.reg ?? f.hex,
-          title: [flightNumber(f.callsign) ?? f.callsign ?? f.hex, routeLabel(f), f.altFt ? `${formatNumber(f.altFt)} ft` : f.ground ? 'on the ground' : ''].filter(Boolean).join(', '),
-        },
-      })
-      if (f.hex === selected) {
-        const trail = lineCoords(trails.get(f.hex), coords)
-        if (trail.length > 1) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: trail }, properties: { role: 'trail' } })
-      }
-    }
-    if (route) {
-      const from: [number, number] = [route.origin.longitude, route.origin.latitude]
-      const to: [number, number] = [route.destination.longitude, route.destination.latitude]
-      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: greatCircle(from, to) }, properties: { role: 'route' } })
-      for (const [airport, at] of [
-        [route.origin, from],
-        [route.destination, to],
-      ] as const)
-        features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'airport', code: airport.iata_code ?? airport.icao_code } })
-    }
-    return { type: 'FeatureCollection', features }
-  }, [env, tick, selected, route, filter])
-
-  const military = cssVar('--accent-strong')
-  const specs = useMemo(
-    () => [
+  const planes = useMemo<LayerSpec[]>(() => {
+    const height = tilted ? ['*', ['get', 'alt'], EXAGGERATION] : 0
+    const size = (scale: number) => ['interpolate', ['linear'], ['zoom'], 2, 0.42 * scale, 5, 0.6 * scale, 8, 0.82 * scale, 12, 1.05 * scale]
+    const flat = { 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map' }
+    return [
       {
-        id: 'flights-route',
-        type: 'line' as const,
-        filter: ['==', ['get', 'role'], 'route'],
-        paint: { 'line-color': color, 'line-width': 1.5, 'line-opacity': 0.55, 'line-dasharray': [1, 2.5] },
+        id: 'flights-shadow',
+        type: 'symbol',
+        minzoom: 7,
+        filter: ['==', ['get', 'role'], 'plane'],
+        layout: { ...flat, 'icon-image': ['concat', ['get', 'shape'], '-shadow'], 'icon-size': size(0.9), 'icon-rotate': ['get', 'course'] },
+        paint: { 'icon-opacity': tilted ? ['*', 0.45, ['get', 'o']] : 0 },
       },
       {
-        id: 'flights-trail',
-        type: 'line' as const,
-        filter: ['==', ['get', 'role'], 'trail'],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': color, 'line-width': 3, 'line-opacity': 0.85 },
-      },
-      {
-        id: 'flights-airport',
-        type: 'symbol' as const,
-        filter: ['==', ['get', 'role'], 'airport'],
-        layout: {
-          'icon-image': 'square',
-          'icon-size': 0.35,
-          'text-field': ['get', 'code'],
-          'text-font': ['Noto Sans Bold'],
-          'text-size': 11,
-          'text-offset': [0, 1.1],
-          'text-anchor': 'top',
-          'icon-allow-overlap': true,
-        },
-        paint: { 'icon-color': color, 'text-color': color, 'text-halo-color': palette.halo, 'text-halo-width': 1.5 },
+        id: 'flights-ring',
+        type: 'symbol',
+        filter: ['==', ['get', 'role'], 'ring'],
+        layout: { 'icon-image': 'ring', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-height-offset': height, 'symbol-height-anchor': 'absolute' },
       },
       {
         id: 'flights-icon',
-        type: 'symbol' as const,
+        type: 'symbol',
         filter: ['==', ['get', 'role'], 'plane'],
         layout: {
-          'icon-image': 'plane',
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 3, 0.42, 8, 0.62, 12, 0.8],
-          'icon-rotate': ['get', 'track'],
-          'icon-rotation-alignment': 'map',
-          'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
+          ...flat,
+          'icon-image': ['concat', ['get', 'shape'], '-', ['get', 'tone']],
+          'icon-size': size(1),
+          'icon-rotate': ['get', 'course'],
+          'symbol-sort-key': ['match', ['get', 'tone'], 'emergency', 3, 'military', 2, 'air', 1, 0],
+          'symbol-height-offset': height,
+          'symbol-height-anchor': 'absolute',
           'text-field': ['step', ['zoom'], '', 8, ['get', 'label']],
-          'text-font': ['Noto Sans Regular'],
-          'text-size': 11,
-          'text-offset': [0, 1.5],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 12,
+          'text-offset': labelOffset(selected, 1.5),
           'text-anchor': 'top',
           'text-optional': true,
         },
-        paint: {
-          'icon-color': ['match', ['get', 'kind'], 'emergency', palette.danger, 'military', military, 'ground', cssVar('--muted'), color],
-          'icon-halo-color': palette.halo,
-          'icon-halo-width': 1.5,
-          'text-color': color,
-          'text-halo-color': palette.halo,
-          'text-halo-width': 1.5,
-        },
+        paint: { ...labelPaint(palette), 'icon-opacity': ['get', 'o'], 'text-opacity': ['get', 'o'] },
       },
-    ],
-    [color, palette, military],
+    ] as LayerSpec[]
+  }, [palette, tilted, selected])
+
+  const path = useMemo<LayerSpec[]>(() => {
+    const color = palette.v('--c-flights')
+    const round = { 'line-cap': 'round', 'line-join': 'round' }
+    return [
+      { id: 'flights-route', type: 'line', filter: ['==', ['get', 'role'], 'left'], layout: round, paint: { 'line-color': color, 'line-width': 2, 'line-opacity': 0.75, 'line-dasharray': [0.1, 2.4] } },
+      { id: 'flights-flown', type: 'line', filter: ['==', ['get', 'role'], 'flown'], layout: round, paint: { 'line-color': color, 'line-width': 1.5, 'line-opacity': 0.35 } },
+      {
+        id: 'flights-airport',
+        type: 'symbol',
+        filter: ['==', ['get', 'role'], 'airport'],
+        layout: {
+          'icon-image': 'airport-route',
+          'icon-size': 0.5,
+          'icon-allow-overlap': true,
+          'text-field': ['get', 'label'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 13,
+          'text-offset': [0, 0.8],
+          'text-anchor': 'top',
+          'text-allow-overlap': true,
+        },
+        paint: labelPaint(palette),
+      },
+    ] as LayerSpec[]
+  }, [palette])
+
+  const trailLayers = useMemo<LayerSpec[]>(() => {
+    const color = palette.v('--c-flights')
+    return [
+      {
+        id: 'flights-trail',
+        type: 'line',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-width': 3.5, 'line-gradient': ['interpolate', ['linear'], ['line-progress'], 0, 'rgba(128,150,160,0)', 1, color] },
+      },
+    ] as LayerSpec[]
+  }, [palette])
+
+  const pushPath = useMapLayer({ owner: 'flights', sourceId: 'flights-path', layers: path, visible: on, moving: true })
+  const pushTrail = useMapLayer({ owner: 'flights', sourceId: 'flights-trail', source: { lineMetrics: true }, layers: trailLayers, visible: on, moving: true })
+  const pushPlanes = useMapLayer({ owner: 'flights', sourceId: 'flights', layers: planes, visible: on, interactive: ['flights-icon'], moving: true })
+
+  const draw = useCallback(
+    (now: number) => {
+      if (!map) return Infinity
+      const time = serverClock.now(now)
+      const zoom = map.getZoom()
+      const bounds = map.getBounds()
+      const padLon = (bounds.getEast() - bounds.getWest()) * 0.6
+      const padLat = (bounds.getNorth() - bounds.getSouth()) * 0.6
+      const features: Feature[] = []
+      let wait = 5000
+      const live = aircraft.live(now)
+      const kept = selected ? aircraft.get(selected) : undefined
+      if (kept && !live.includes(kept)) live.push(kept)
+      for (const entry of live) {
+        const f = entry.flight
+        const mine = f.hex === selected
+        if (!mine && filter && !servesAirport(f, filter.code)) continue
+        const pose = tracker.pose(f.hex, time)
+        if (!pose) continue
+        const inside = pose.lon >= bounds.getWest() - padLon && pose.lon <= bounds.getEast() + padLon && pose.lat >= bounds.getSouth() - padLat && pose.lat <= bounds.getNorth() + padLat
+        if (zoom > 5 && !inside && !mine) continue
+        const silent = now - entry.heard
+        const o = Math.min(1, pose.shownFor / FADE_IN_MS) * (silent > 45_000 ? Math.max(0.35, 1 - (silent - 45_000) / 60_000) : 1)
+        const alt = f.ground || f.altFt === null ? 0 : f.altFt * FOOT_M
+        const at: LonLat = [pose.lon, pose.lat]
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: at },
+          properties: { id: f.hex, role: 'plane', shape: planeShape(f), tone: planeTone(f), course: pose.course, alt, o: Math.round(o * 100) / 100, label: nameOf(f), title: titleOf(f) },
+        })
+        if (pose.shownFor < FADE_IN_MS) wait = Math.min(wait, 50)
+        if (!f.ground && f.speedKt && pose.age < 120_000) wait = Math.min(wait, frameInterval(f.speedKt * KNOT_MS, pose.lat, zoom))
+        if (mine) {
+          features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'ring', alt } })
+          const trail = trailLine(trails.get(f.hex), at, time - TRAIL_MS)
+          pushTrail({ type: 'FeatureCollection', features: trail.length > 1 ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: trail }, properties: {} }] : [] })
+          const lines: Feature[] = []
+          if (trip) {
+            lines.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: greatCircle(trip.leg.from, at, 32) }, properties: { role: 'flown' } })
+            lines.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: greatCircle(at, trip.leg.to, 48) }, properties: { role: 'left' } })
+            for (const a of [trip.from, trip.to]) lines.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.lon, a.lat] }, properties: { role: 'airport', label: a.iata ?? a.code } })
+          }
+          pushPath({ type: 'FeatureCollection', features: lines })
+        }
+      }
+      if (!kept) {
+        pushTrail({ type: 'FeatureCollection', features: [] })
+        pushPath({ type: 'FeatureCollection', features: [] })
+      }
+      pushPlanes({ type: 'FeatureCollection', features })
+      return Math.max(FASTEST_FRAME_MS, wait)
+    },
+    [map, selected, filter, trip, pushPath, pushTrail, pushPlanes],
   )
+  useMotionLoop(on, draw, `${version}|${selected}|${filter?.code}|${trip?.to.code}`)
 
-  useMapLayer({
-    owner: 'flights',
-    sourceId: 'flights',
-    source: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-    layers: specs as never,
-    data,
-    visible: on,
-    interactive: ['flights-icon'],
-  })
+  const selection = useStore((s) => s.selection)
+  useEffect(() => {
+    if (!map || !selected || selection?.kind !== 'item') return
+    const pose = tracker.pose(selected, serverClock.now())
+    if (pose) settle(selection, [pose.lon, pose.lat])
+  }, [map, selection, selected, version])
 
   useEffect(() => {
-    if (!map || !follow || !selectedFlight || !env) return
-    const [lon, lat] = project(selectedFlight, (tick - env.fetchedAt) / 1000 + selectedFlight.seen)
-    map.easeTo({ center: [lon, lat], duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900 })
-  }, [map, follow, selectedFlight, env, tick])
-
-  useEffect(() => {
-    if (env && selected) {
-      const f = env.items.find((i) => i.hex === selected)
-      if (f) lastSeen.set(selected, { flight: f, at: env.fetchedAt })
-    }
-  }, [env, selected])
+    if (!map || follow !== 'on' || !selected) return
+    camera.follow(
+      () => {
+        const pose = tracker.pose(selected, serverClock.now())
+        return pose && { at: [pose.lon, pose.lat], course: pose.course }
+      },
+      () => useStore.getState().tilted,
+      () => useStore.getState().setFollow('paused'),
+    )
+    return () => camera.stopFollowing()
+  }, [map, follow, selected])
 
   const inView = useMemo(() => {
-    if (!env) return undefined
-    const list = filter ? env.items.filter((f) => servesAirport(f, filter.code)) : env.items
-    if (!view) return list.length
+    const live = aircraft.live(Date.now()).filter(({ flight }) => !filter || servesAirport(flight, filter.code))
+    if (!view) return live.length
     const [w, s, e, n] = view.bounds
-    return list.filter((f) => f.lat >= s && f.lat <= n && f.lon >= w && f.lon <= e).length
-  }, [env, view, filter])
+    return live.filter(({ flight: f }) => f.lat >= s && f.lat <= n && f.lon >= w && f.lon <= e).length
+  }, [version, view, filter])
 
-  useLayerStatus('flights', on, query, {
-    count: inView,
-    note: filter ? `to or from ${filter.label} in view` : detailed ? 'in view' : 'in view, zoom in for more',
+  useLayerStatus('flights', on, feed, {
+    count: feed.data ? inView : undefined,
+    note: filter ? `in view to or from ${filter.label}` : 'in view',
     staleAfterMs: 3 * 60_000,
   })
   return null
 }
 
-function useFlight(hex: string): { flight?: Flight; fetchedAt?: number; lost?: boolean; loading?: boolean } {
-  const client = useQueryClient()
-  const [, force] = useState(0)
-  useEffect(
-    () =>
-      client.getQueryCache().subscribe((event) => {
-        if (event.type === 'updated' && event.action.type === 'success' && event.query.queryKey[0] === 'flights') force((n) => n + 1)
-      }),
-    [client],
-  )
-  let best: { flight: Flight; fetchedAt: number } | undefined
-  const queries = client.getQueryCache().findAll({ queryKey: ['flights'] })
-  for (const q of queries) {
-    const env = q.state.data as Envelope<Flight[]> | undefined
-    const f = env?.items.find((i) => i.hex === hex)
-    if (f && env && (!best || env.fetchedAt > best.fetchedAt)) best = { flight: f, fetchedAt: env.fetchedAt }
+const phaseText: Record<Phase, (trip?: Trip) => string> = {
+  ground: () => 'On the ground',
+  climbing: (t) => (t ? `Climbing out of ${t.from.city}` : 'Climbing'),
+  cruising: (t) => (t ? `On the way to ${t.to.city}` : 'Cruising'),
+  descending: (t) => (t ? `Descending into ${t.to.city}` : 'Descending'),
+}
+
+function TripBlock({ trip, flight, lost }: { trip: Trip; flight: Flight; lost: boolean }) {
+  const now = useNow(1000)
+  const pose = tracker.pose(flight.hex, serverClock.now(now))
+  const state: FlightState = { ...stateOf(flight), at: pose ? [pose.lon, pose.lat] : [flight.lon, flight.lat] }
+  const { left, share } = progressOf(state, trip.leg)
+  const minutes = lost ? undefined : minutesLeft(state, trip.leg, planeShape(flight))
+  let lands: number | undefined
+  if (minutes !== undefined) {
+    lands = smoothArrival(arrivals.get(flight.hex), now + minutes * 60_000)
+    arrivals.set(flight.hex, lands)
   }
-  if (best) return best
-  const last = lastSeen.get(hex)
-  return last ? { flight: last.flight, fetchedAt: last.at, lost: true } : { loading: !queries.some((q) => q.state.data) }
-}
-
-function phase(f: Flight, route?: Route): string | undefined {
-  const to = route ? (route.destination.municipality ?? route.destination.name) : undefined
-  const from = route ? (route.origin.municipality ?? route.origin.name) : undefined
-  if (f.ground) return to && route && distanceKm([f.lon, f.lat], [route.destination.longitude, route.destination.latitude]) < 15 ? `On the ground in ${to}` : 'On the ground'
-  const vr = f.vertFpm ?? 0
-  if (vr < -500) return to ? `Descending into ${to}` : 'Descending'
-  if (vr > 500) return from ? `Climbing out of ${from}` : 'Climbing'
-  return to ? `Cruising to ${to}` : 'Cruising'
-}
-
-function RouteBlock({ route, flight }: { route: Route; flight: Flight }) {
-  const from: [number, number] = [route.origin.longitude, route.origin.latitude]
-  const to: [number, number] = [route.destination.longitude, route.destination.latitude]
-  const total = distanceKm(from, to)
-  const left = distanceKm([flight.lon, flight.lat], to)
-  const progress = Math.max(0, Math.min(1, 1 - left / total))
-  const etaMin = flight.speedKt && flight.speedKt > 60 && !flight.ground ? Math.round((left / (flight.speedKt * 1.852)) * 60 + (left < 150 ? 4 : 10)) : undefined
-  const landsAt = etaMin !== undefined && etaMin < 18 * 60 ? formatClock(Date.now() + etaMin * 60_000) : undefined
-  const place = (a: Airport) => a.municipality ?? a.name
+  const shown = lands === undefined ? undefined : Math.max(1, Math.round((lands - now) / 60_000))
+  const zone = zoneAt(trip.to.lon, trip.to.lat)
+  const home = trip.to.country === 'Indonesia'
 
   return (
-    <div className={styles.route}>
+    <div className={styles.trip}>
       <div className={styles.ends}>
-        <span>
-          <span className={styles.code}>{route.origin.iata_code ?? route.origin.icao_code}</span>
-          <span className={styles.city}>{place(route.origin)}</span>
+        <span className={styles.end}>
+          <span className={styles.code}>{trip.from.iata ?? trip.from.code}</span>
+          <span className={styles.city}>{trip.from.city}</span>
         </span>
-        <span className={styles.to}>
-          <span className={styles.code}>{route.destination.iata_code ?? route.destination.icao_code}</span>
-          <span className={styles.city}>{place(route.destination)}</span>
+        <span className={styles.line} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} aria-label="Share of the route flown">
+          <span className={styles.done} style={{ transform: `scaleX(${share})` }} />
+          <span className={styles.plane} style={{ left: `${share * 100}%` }}>
+            <AirplaneTilt size={18} weight="fill" aria-hidden="true" />
+          </span>
+        </span>
+        <span className={styles.end} data-side="to">
+          <span className={styles.code}>{trip.to.iata ?? trip.to.code}</span>
+          <span className={styles.city}>{trip.to.city}</span>
         </span>
       </div>
-      <div
-        className={styles.bar}
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(progress * 100)}
-        aria-label="Share of the route flown"
-      >
-        <span style={{ transform: `scaleX(${progress})` }} />
-      </div>
-      {landsAt && etaMin !== undefined && (
-        <p className={styles.eta}>
-          Lands around <strong className="num">{landsAt} WIB</strong>
-          <span className={styles.left}>, in about {etaMin >= 60 ? `${Math.floor(etaMin / 60)} h ${etaMin % 60} min` : `${etaMin} min`}</span>
-        </p>
-      )}
-      <p className={styles.left}>
-        {formatNumber(Math.round(left))} km to go of {formatNumber(Math.round(total))} km. Estimated from the current speed, not the airline schedule.
+      <p className={styles.lands}>
+        {shown !== undefined && lands !== undefined ? (
+          <>
+            Lands in about <strong className="num">{durationText(shown)}</strong>
+            <span className={styles.soft}>
+              , around <span className="num">{clockAt(lands, home ? zone : 'WIB')}</span>
+            </span>
+          </>
+        ) : (
+          <span className={styles.soft}>
+            <span className="num">{formatNumber(Math.round(left))}</span> km from {trip.to.city}
+          </span>
+        )}
       </p>
     </div>
   )
 }
 
+function usePhoto(hex: string) {
+  return useQuery({
+    queryKey: ['photo', hex],
+    queryFn: ({ signal }) => getEnvelope<PhotoInfo | null>(`/api/flights/photo?hex=${hex}`, signal),
+    staleTime: 24 * 3600_000,
+    meta: { persist: true },
+  })
+}
+
+function PositionRow({ hex, at }: { hex: string; at: number }) {
+  const now = useNow(2000)
+  const pose = tracker.pose(hex, serverClock.now(now))
+  if (!pose) return null
+  return (
+    <span className="num">
+      {formatCoord(pose.lat, pose.lon)}, heard {formatAgo(at, serverClock.now(now))}
+    </span>
+  )
+}
+
 function FlightDetail({ id }: { id: string }) {
-  const { flight: f, fetchedAt, lost, loading } = useFlight(id)
-  const fallback = useRoute(f && !f.route ? f.callsign : undefined)
-  const route = { data: resolveRoute(f, fallback.data) }
-  const photo = usePhoto(id)
-  const follow = useStore((s) => s.followFlight)
-  const setFollow = useStore((s) => s.setFollowFlight)
-  if (!f) return <Gone layer="flights" loading={loading} />
+  useAircraftVersion()
+  const now = useNow(5000)
+  const on = useLayerOn('flights')
+  const status = useStore((s) => s.status.flights?.state)
+  const follow = useStore((s) => s.follow)
+  const setFollow = useStore((s) => s.setFollow)
+  const tilted = useStore((s) => s.tilted)
+  const setTilted = useStore((s) => s.setTilted)
+  const [waited, setWaited] = useState(false)
+  const entry = aircraft.get(id)
+  const trip = useTrip(entry?.flight)
+  const pic = usePhoto(id).data?.items
+
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), 12_000)
+    return () => clearTimeout(timer)
+  }, [])
+
+  if (!entry) return <Gone layer="flights" loading={on && !waited && status !== 'error'} what="This flight has landed or left the area." />
+  const f = entry.flight
+  const lost = aircraft.isLost(entry, now)
   const number = flightNumber(f.callsign)
-  const status = phase(f, route.data)
-  const title = number ?? f.callsign ?? f.reg ?? f.hex.toUpperCase()
+  const airline = f.callsign ? airlineName(f.callsign) : undefined
   const km = f.speedKt ? Math.round(f.speedKt * 1.852) : undefined
-  const altM = f.altFt ? Math.round(f.altFt * 0.3048) : undefined
-  const trail = trails.get(f.hex)
-  const trailMin = trail.length > 1 ? Math.round((trail[trail.length - 1].t - trail[0].t) / 60_000) : 0
-  const pic = photo.data?.items
+  const climb = f.vertFpm && Math.abs(f.vertFpm) > 100 ? f.vertFpm : 0
 
   return (
     <>
-      <DetailHeader
-        layer="flights"
-        title={title}
-        subtitle={[route.data?.airline?.name, number ? f.callsign : undefined, f.type, f.reg].filter(Boolean).join(', ') || 'Unknown aircraft'}
-      />
-      {lost && fetchedAt && (
-        <p className={styles.lost} role="status">
-          Last seen {formatAgo(fetchedAt)}. It has probably landed or flown out of receiver range, so this is its last known state.
-        </p>
-      )}
-      {f.emergency && <p className={styles.emergency}>Emergency squawk: {f.emergency}</p>}
-      {status && <p className={styles.phase}>{status}</p>}
-      {route.data ? (
-        <RouteBlock route={route.data} flight={f} />
-      ) : (
-        <p className={styles.left}>Route unknown. This callsign is not in the open route database yet.</p>
-      )}
+      <DetailHeader layer="flights" title={nameOf(f)} subtitle={[airline, typeLabel(f.type)].filter(Boolean).join(', ') || 'Unknown aircraft'} />
+      {f.emergency && <Notice tone="danger">Emergency signal: {f.emergency}</Notice>}
+      {lost && <Notice>Signal lost {formatAgo(entry.heard, now)}. It has probably landed or left receiver range.</Notice>}
+      {trip ? <TripBlock trip={trip} flight={f} lost={lost} /> : <p className={styles.soft}>{phaseText[phaseOf(stateOf(f))]()}. The route of this flight is not known.</p>}
       {!lost && (
-        <button type="button" className={styles.follow} aria-pressed={follow} onClick={() => setFollow(!follow)}>
-          {follow ? 'Following on the map, tap to stop' : 'Follow on the map'}
-        </button>
+        <Actions>
+          <ActionButton primary pressed={follow === 'on'} onClick={() => setFollow(follow === 'on' ? 'off' : 'on')}>
+            <AirplaneTilt size={18} weight="bold" aria-hidden="true" />
+            {follow === 'on' ? 'Stop following' : 'Follow'}
+          </ActionButton>
+          <ActionButton
+            pressed={tilted && follow === 'on'}
+            onClick={() => {
+              const ride = !(tilted && follow === 'on')
+              setTilted(ride)
+              if (ride) setFollow('on')
+            }}
+          >
+            <Cube size={18} weight="bold" aria-hidden="true" />
+            Ride along in 3D
+          </ActionButton>
+        </Actions>
       )}
-      <Lead
-        value={f.ground ? 'Ground' : f.altFt !== null ? formatNumber(f.altFt) : 'Unknown'}
-        unit={f.ground || f.altFt === null ? undefined : 'ft'}
-        label={altM ? `${formatNumber(altM)} m above sea level` : 'Altitude'}
-      />
-      <Facts
-        rows={[
-          ['Speed', f.speedKt !== undefined ? <span className="num">{f.speedKt} kt, {km} km/h</span> : undefined],
-          ['Heading', f.track !== undefined ? <span className="num">{Math.round(f.track)}°</span> : undefined],
-          ['Climb rate', f.vertFpm ? <span className="num">{f.vertFpm > 0 ? '+' : ''}{formatNumber(f.vertFpm)} ft/min</span> : undefined],
-          ['Airline', route.data?.airline ? `${route.data.airline.name}${route.data.airline.country ? `, ${route.data.airline.country}` : ''}` : undefined],
-          ['From', route.data ? `${route.data.origin.name}${route.data.origin.iata_code ? ` (${route.data.origin.iata_code})` : ''}` : undefined],
-          ['To', route.data ? `${route.data.destination.name}${route.data.destination.iata_code ? ` (${route.data.destination.iata_code})` : ''}` : undefined],
-          ['Squawk', f.squawk],
-          ['Operator type', f.military ? 'Military' : undefined],
-          ['ICAO address', <span className="num">{f.hex.toUpperCase()}</span>],
-          ['Position', <span className="num">{formatCoord(f.lat, f.lon)}</span>],
-          ['Trail', trailMin > 0 ? `Solid line shows the last ${trailMin} min seen by Pantau` : 'Trail builds up while you watch'],
+      <Stats
+        items={[
+          { label: 'Altitude', value: f.ground ? 'Ground' : f.altFt !== null ? formatNumber(f.altFt) : 'Unknown', unit: f.ground || f.altFt === null ? undefined : 'ft', sub: f.altFt && !f.ground ? `${formatNumber(Math.round(f.altFt * FOOT_M))} m` : undefined },
+          { label: 'Speed', value: km !== undefined ? formatNumber(km) : 'Unknown', unit: km !== undefined ? 'km/h' : undefined, sub: f.speedKt ? `${f.speedKt} kt` : undefined },
+          { label: 'Climb', value: climb ? `${climb > 0 ? '+' : '−'}${formatNumber(Math.abs(climb))}` : f.ground ? 'None' : 'Level', unit: climb ? 'ft/min' : undefined },
         ]}
       />
-      {pic && (
-        <Section>
-          <figure className={styles.photo}>
-            <img src={pic.src} alt={`Photo of ${f.reg ?? 'this aircraft'}${f.type ? `, a ${f.type}` : ''}`} width={pic.width} height={pic.height} loading="lazy" />
-            <figcaption>
-              Photo by <a href={pic.link} target="_blank" rel="noreferrer noopener">{pic.photographer} on Planespotters</a>
-            </figcaption>
-          </figure>
-        </Section>
-      )}
+      {pic && <Photo src={pic.src} width={pic.width} height={pic.height} alt={`Photo of ${f.reg ?? 'this aircraft'}`} credit={<a href={pic.link} target="_blank" rel="noreferrer noopener">{pic.photographer}, Planespotters</a>} />}
+      <Facts
+        rows={[
+          ['Now', phaseText[phaseOf(stateOf(f), trip?.leg)](trip)],
+          ['From', trip ? `${trip.from.name}, ${trip.from.country}` : undefined],
+          ['To', trip ? `${trip.to.name}, ${trip.to.country}` : undefined],
+          ['Operator', f.military ? 'Military' : undefined],
+          ['Position', <PositionRow hex={f.hex} at={entry.at} />],
+        ]}
+      />
+      <More label="Technical details">
+        <Facts
+          rows={[
+            ['Callsign', number ? f.callsign : undefined],
+            ['Registration', f.reg],
+            ['Type code', f.type],
+            ['Heading', typeof f.track === 'number' ? <span className="num">{Math.round(f.track)}°</span> : undefined],
+            ['Squawk', f.squawk],
+            ['ICAO address', f.hex.toUpperCase()],
+          ]}
+        />
+      </More>
       <Section>
         <ExternalLink href={`https://adsb.lol/?icao=${f.hex}`}>Full history on adsb.lol</ExternalLink>
-        {f.callsign && <ExternalLink href={`https://www.flightaware.com/live/flight/${encodeURIComponent(f.callsign)}`}>Flight on FlightAware</ExternalLink>}
-        <p className={styles.credit}>Routes are the usual schedule for this flight number and can differ from today's flight.</p>
+        {f.callsign && <ExternalLink href={`https://www.flightaware.com/live/flight/${encodeURIComponent(f.callsign)}`}>Schedule on FlightAware</ExternalLink>}
+        {trip && <p className={styles.soft}>The route is the usual one for this flight number, and the arrival is an estimate from its position and speed.</p>}
       </Section>
     </>
   )

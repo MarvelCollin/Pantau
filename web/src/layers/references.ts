@@ -47,11 +47,15 @@ export const references: Record<LayerId | 'point' | 'basemap', Reference[]> = {
   point: [
     { name: 'Open-Meteo', what: 'Weather and forecast', url: 'https://open-meteo.com/en/docs' },
     { name: 'Open-Meteo Air Quality', what: 'Air quality', url: 'https://open-meteo.com/en/docs/air-quality-api' },
+    { name: 'Open-Meteo Geocoding, GeoNames', what: 'Place search', url: 'https://open-meteo.com/en/docs/geocoding-api' },
     { name: 'BigDataCloud', what: 'Place names', url: 'https://www.bigdatacloud.com/free-api/free-reverse-geocode-to-city-api' },
   ],
   basemap: [
-    { name: 'OpenFreeMap', what: 'Map tiles', url: 'https://openfreemap.org' },
-    { name: 'OpenStreetMap contributors', what: 'Map data', url: 'https://www.openstreetmap.org/copyright' },
-    { name: 'Natural Earth', what: 'Overview coastlines', url: 'https://www.naturalearthdata.com' },
+    { name: 'OpenStreetMap contributors', what: 'Coasts, roads and names', url: 'https://www.openstreetmap.org/copyright' },
+    { name: 'OpenFreeMap', what: 'Vector map tiles, OpenMapTiles schema', url: 'https://openfreemap.org' },
+    { name: 'Terrain Tiles by Mapzen and AWS', what: 'Heights for the painted relief, from SRTM, GMTED, ETOPO1 and others', url: 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md' },
+    { name: 'Mapterhorn', what: 'Mountain shading and 3D terrain', url: 'https://mapterhorn.com/attribution' },
+    { name: 'MapLibre GL JS', what: 'Map engine', url: 'https://maplibre.org' },
+    { name: 'Archivo by Omnibus-Type', what: 'Typeface', url: 'https://fonts.google.com/specimen/Archivo' },
   ],
 }

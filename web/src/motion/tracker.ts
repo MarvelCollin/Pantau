@@ -13,10 +13,12 @@ export interface Pose {
   lat: number
   course: number
   age: number
+  shownFor: number
 }
 
 interface Track {
   fix: Fix
+  shownFrom: number
   course: number
   shiftEast: number
   shiftNorth: number
@@ -84,7 +86,7 @@ export class Tracker {
     const [lon, lat] = this.project(track.fix, track.course, now)
     const left = track.blendMs > 0 ? remaining((now - track.blendFrom) / track.blendMs) : 0
     const [x, y] = left > 0 ? offset(lon, lat, track.shiftEast * left, track.shiftNorth * left) : [lon, lat]
-    return { lon: x, lat: y, course: (track.course + track.shiftCourse * left + 360) % 360, age: Math.max(0, now - track.fix.at) }
+    return { lon: x, lat: y, course: (track.course + track.shiftCourse * left + 360) % 360, age: Math.max(0, now - track.fix.at), shownFor: now - track.shownFrom }
   }
 
   private blendFor(fix: Fix, course: number, east: number, north: number): number {
@@ -101,7 +103,7 @@ export class Tracker {
       const previous = this.tracks.get(fix.id)
       if (previous && fix.at <= previous.fix.at) continue
       const course = fix.course ?? previous?.course ?? 0
-      const next: Track = { fix, course, shiftEast: 0, shiftNorth: 0, shiftCourse: 0, blendFrom: now, blendMs: 0 }
+      const next: Track = { fix, shownFrom: now, course, shiftEast: 0, shiftNorth: 0, shiftCourse: 0, blendFrom: now, blendMs: 0 }
       if (previous) {
         const shown = this.poseOf(previous, now)
         const [lon, lat] = this.project(fix, course, now)
@@ -113,6 +115,7 @@ export class Tracker {
           next.shiftNorth = north
           next.shiftCourse = turnBetween(course, shown.course)
           next.blendMs = blend
+          next.shownFrom = previous.shownFrom
         }
       }
       this.tracks.set(fix.id, next)
@@ -134,8 +137,10 @@ export function metresPerPixel(lat: number, zoom: number): number {
   return (40_075_016.686 * Math.cos(lat * RAD)) / (512 * 2 ** zoom)
 }
 
+const SLOWEST_FRAME_MS = 5000
+
 export function frameInterval(speed: number, lat: number, zoom: number, step = 0.3): number {
-  if (speed <= 0) return 1000
+  if (speed <= 0) return SLOWEST_FRAME_MS
   const pixelsPerSecond = speed / metresPerPixel(lat, zoom)
-  return Math.max(16, Math.min(1000, (1000 * step) / pixelsPerSecond))
+  return Math.max(16, Math.min(SLOWEST_FRAME_MS, (1000 * step) / pixelsPerSecond))
 }

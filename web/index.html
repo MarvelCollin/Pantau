@@ -9,8 +9,8 @@
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="application-name" content="Pantau" />
     <meta name="apple-mobile-web-app-title" content="Pantau" />
-    <meta name="theme-color" content="#f1f8f9" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0e1819" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#8fb6c0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f2a32" media="(prefers-color-scheme: dark)" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Pantau" />
     <meta property="og:url" content="https://marvelcollin.com/pantau/" />
@@ -58,25 +58,12 @@
   <body>
     <div id="root">
       <div class="shell">
-        <header class="shell-bar"><svg class="shell-mark" viewBox="0 0 256 256" width="26" height="26" aria-hidden="true"><g transform="translate(0 -4.14)"><path fill="var(--brand-lid)" fill-rule="evenodd" d="M16.7 150.7L116.7 50.7A16 16 0 0 1 139.3 50.7L239.3 150.7A16 16 0 0 1 237 175.2Q128 249.3 19 175.2A16 16 0 0 1 16.7 150.7ZM128 84.6L203 159.6Q128 210.7 53 159.6Z"/><path fill="var(--brand-pupil)" d="M98 147a30 30 0 1 0 60 0a30 30 0 1 0 -60 0Z"/></g></svg><span class="shell-word">Pantau</span></header>
-        <div class="shell-rail">
+        <div class="shell-panel">
           <h1>Pantau, a live map of Indonesia</h1>
-          <p>Follow flights, ships, satellites, earthquakes, volcano alert levels, fire hotspots, flood reports, rain radar and public road cameras across Indonesia, refreshed from free public data.</p>
-          <p lang="id">Peta langsung Indonesia: pesawat, kapal, satelit, gempa bumi BMKG, status gunung api, titik api, laporan banjir, radar hujan dan CCTV jalan.</p>
-          <ul>
-            <li>Flights from ADS-B receivers through adsb.lol</li>
-            <li>Ships from AIS through aisstream.io</li>
-            <li>Earthquakes from BMKG and USGS</li>
-            <li>Volcano alert levels from MAGMA ESDM</li>
-            <li>Fire hotspots from NASA FIRMS</li>
-            <li>Flood and haze reports from PetaBencana</li>
-            <li>Rain radar from RainViewer and weather from Open-Meteo</li>
-            <li>Satellites from CelesTrak</li>
-            <li>Road cameras from Bina Marga and LTA Singapore</li>
-          </ul>
+          <p>Earthquakes, volcano alert levels, flights, ships, satellites, forest fires, smoke, air quality, flood reports, rain radar and road cameras across Indonesia, from free public data.</p>
+          <p lang="id">Peta langsung Indonesia: gempa bumi BMKG, status gunung api, pesawat, kapal, satelit, kebakaran hutan, asap, kualitas udara, laporan banjir, radar hujan dan CCTV jalan.</p>
           <noscript><p>The live map needs JavaScript and WebGL turned on.</p></noscript>
         </div>
-        <div class="shell-map"></div>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

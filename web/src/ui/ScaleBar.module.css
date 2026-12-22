@@ -1,0 +1,12 @@
+.scale {
+  padding: 0 4px 1px;
+  border: solid var(--ink);
+  border-width: 0 2px 2px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-shadow:
+    0 0 3px var(--panel),
+    0 0 3px var(--panel);
+}

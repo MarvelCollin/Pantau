@@ -1,3 +1,5 @@
+import { bearing, distanceKm, unwrap, type LonLat } from '../lib/geo.ts'
+
 export interface TrailPoint {
   t: number
   lon: number
@@ -6,63 +8,48 @@ export interface TrailPoint {
 
 const KEEP_MS = 90 * 60_000
 const MAX_POINTS = 360
+const MAX_TURN = 100
+const MIN_CHECK_KM = 1
+
+function turn(a: number, b: number): number {
+  return Math.abs(((b - a + 540) % 360) - 180)
+}
 
 export class TrailBook {
-  private trails = new Map<string, TrailPoint[]>()
-  private seen = new Set<number>()
+  private readonly trails = new Map<string, TrailPoint[]>()
+  private swept = 0
 
-  record(stamp: number, items: { id: string; lon: number; lat: number; t: number }[]) {
-    if (this.seen.has(stamp)) return
-    this.seen.add(stamp)
-    const cutoff = Date.now() - KEEP_MS
+  record(items: { id: string; lon: number; lat: number; t: number; course?: number | null }[], now: number) {
     for (const item of items) {
       const list = this.trails.get(item.id) ?? []
       const last = list[list.length - 1]
-      if (!last || (item.t > last.t && (last.lon !== item.lon || last.lat !== item.lat))) list.push({ t: item.t, lon: item.lon, lat: item.lat })
-      while (list.length > MAX_POINTS || (list.length > 0 && list[0].t < cutoff)) list.shift()
+      if (last && (item.t <= last.t || (last.lon === item.lon && last.lat === item.lat))) continue
+      if (last && item.course !== undefined && item.course !== null) {
+        const from: LonLat = [last.lon, last.lat]
+        const to: LonLat = [item.lon, item.lat]
+        if (distanceKm(from, to) > MIN_CHECK_KM && turn(bearing(from, to), item.course) > MAX_TURN) list.length = 0
+      }
+      list.push({ t: item.t, lon: item.lon, lat: item.lat })
+      while (list.length > MAX_POINTS || (list.length > 0 && list[0].t < now - KEEP_MS)) list.shift()
       this.trails.set(item.id, list)
     }
-    if (this.seen.size > 500) this.seen.clear()
+    if (now - this.swept < 60_000) return
+    this.swept = now
+    for (const [id, list] of this.trails) if (!list.length || list[list.length - 1].t < now - KEEP_MS) this.trails.delete(id)
   }
 
   get(id: string): TrailPoint[] {
     return this.trails.get(id) ?? []
   }
+
+  get size(): number {
+    return this.trails.size
+  }
 }
 
-export function lineCoords(points: TrailPoint[], head?: [number, number]): [number, number][] {
-  const coords: [number, number][] = points.map((p) => [p.lon, p.lat])
+export function trailLine(points: TrailPoint[], head?: LonLat, sinceMs?: number): LonLat[] {
+  const kept = sinceMs === undefined ? points : points.filter((p) => p.t >= sinceMs)
+  const coords = kept.map((p): LonLat => [p.lon, p.lat])
   if (head) coords.push(head)
-  const out: [number, number][] = []
-  for (const c of coords) {
-    const prev = out[out.length - 1]
-    if (prev && Math.abs(c[0] - prev[0]) > 180) continue
-    out.push(c)
-  }
-  return out
-}
-
-export function greatCircle(from: [number, number], to: [number, number], steps = 64): [number, number][] {
-  const r = Math.PI / 180
-  const [lon1, lat1] = [from[0] * r, from[1] * r]
-  const [lon2, lat2] = [to[0] * r, to[1] * r]
-  const d = 2 * Math.asin(Math.sqrt(Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2))
-  if (d === 0) return [from, to]
-  const out: [number, number][] = []
-  for (let i = 0; i <= steps; i++) {
-    const f = i / steps
-    const a = Math.sin((1 - f) * d) / Math.sin(d)
-    const b = Math.sin(f * d) / Math.sin(d)
-    const x = a * Math.cos(lat1) * Math.cos(lon1) + b * Math.cos(lat2) * Math.cos(lon2)
-    const y = a * Math.cos(lat1) * Math.sin(lon1) + b * Math.cos(lat2) * Math.sin(lon2)
-    const z = a * Math.sin(lat1) + b * Math.sin(lat2)
-    out.push([Math.atan2(y, x) / r, Math.atan2(z, Math.sqrt(x * x + y * y)) / r])
-  }
-  return out
-}
-
-export function distanceKm(a: [number, number], b: [number, number]): number {
-  const r = Math.PI / 180
-  const h = Math.sin(((b[1] - a[1]) * r) / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(((b[0] - a[0]) * r) / 2) ** 2
-  return 12742 * Math.asin(Math.sqrt(h))
+  return unwrap(coords)
 }

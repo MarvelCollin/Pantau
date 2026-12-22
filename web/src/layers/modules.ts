@@ -19,7 +19,7 @@ export interface LayerModule {
   Detail: ComponentType<{ id: string }>
 }
 
-export const layerModules: Partial<Record<LayerId, LayerModule>> = {
+export const layerModules: Record<LayerId, LayerModule> = {
   flights: flightsModule,
   ships: shipsModule,
   satellites: satellitesModule,

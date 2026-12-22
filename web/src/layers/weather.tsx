@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { RasterSourceSpecification } from 'maplibre-gl'
-import { Pause, Play } from '@phosphor-icons/react'
 import { getJson } from '../lib/api'
-import { formatAgo, formatClock, formatCoord } from '../lib/format'
+import { formatCoord } from '../lib/format'
+import { compass } from '../lib/geo'
+import { clockAt, zoneAt, zoneName } from '../lib/time'
+import { firstLabelLayer, useMap } from '../map/context'
 import { useLayerOn } from '../state/store'
-import { useMap, firstLabelLayer } from '../map/context'
+import { positionOf, useTimeline } from '../time/timeline'
+import { ActionButton, Actions, DetailHeader, ExternalLink, Facts, Lead, Prose, Section } from '../ui/Detail'
+import { pmWord } from './smoke'
 import { useLayerStatus } from './useLayerStatus'
-import { DetailHeader, ExternalLink, Facts, Lead, Section } from '../ui/Detail'
 import styles from './weather.module.css'
 
 interface RadarIndex {
@@ -15,20 +18,21 @@ interface RadarIndex {
   radar: { past: { time: number; path: string }[] }
 }
 
-const FRAME_MS = 700
 const DAY_MS = 86_400_000
 const HALF_HOUR_MS = 30 * 60_000
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best'
 const IMERG = 'IMERG_Precipitation_Rate_30min'
 const IMERG_MATRIX = 'GoogleMapsCompatible_Level6'
 const SATELLITE_ID = 'rain-satellite'
+const RADAR_OPACITY = 0.78
 
 function useRadarIndex(enabled: boolean) {
   return useQuery({
     queryKey: ['radar'],
     queryFn: async ({ signal }) => {
       const index = await getJson<RadarIndex>('https://api.rainviewer.com/public/weather-maps.json', signal)
-      return { fetchedAt: index.radar.past.at(-1)?.time ? index.radar.past.at(-1)!.time * 1000 : Date.now(), index }
+      const last = index.radar.past.at(-1)
+      return { fetchedAt: last ? last.time * 1000 : Date.now(), index }
     },
     enabled,
     staleTime: 5 * 60_000,
@@ -97,36 +101,42 @@ function WeatherLayer() {
   const query = useRadarIndex(on)
   const satellite = useSatelliteRain(on)
   const satelliteTime = satellite.data?.time ?? null
-  const satelliteKey = satellite.data ? (satelliteTime ? imergStamp(satelliteTime) : 'default') : satellite.isError ? 'default' : undefined
-  const frames = query.data?.index.radar.past ?? []
+  const satelliteKey = satelliteTime ? imergStamp(satelliteTime) : undefined
   const host = query.data?.index.host
-  const [playing, setPlaying] = useState(false)
-  const [frame, setFrame] = useState(-1)
-  const last = frames.length - 1
-  const current = frame < 0 || frame > last ? last : frame
-  const framesKey = frames.map((f) => f.path).join(',')
+  const framesKey = query.data?.index.radar.past.map((f) => f.path).join(',') ?? ''
+  const frames = useMemo(() => query.data?.index.radar.past ?? [], [framesKey])
+  const track = useTimeline((s) => s.tracks.weather)
+  const position = useTimeline((s) => s.positions.weather)
+  const touched = useTimeline((s) => s.positions.weather !== undefined || (s.playing && s.active === 'weather'))
+  const current = track ? Math.round(positionOf(track, position)) : frames.length - 1
+
+  useEffect(() => {
+    if (!on || frames.length === 0) return
+    useTimeline.getState().setTrack('weather', {
+      label: 'Rain radar',
+      times: frames.map((f) => f.time * 1000),
+      rest: frames.length - 1,
+      smooth: false,
+      stepsPerSecond: 2.2,
+      credit: satelliteKey ? 'RainViewer and NASA GPM' : 'RainViewer',
+    })
+  }, [on, frames, satelliteKey])
+
+  useEffect(() => {
+    if (!on) return
+    return () => useTimeline.getState().setTrack('weather', null)
+  }, [on])
 
   useEffect(() => {
     if (!map || !on || !satelliteKey) return
-    const source: RasterSourceSpecification = {
-      type: 'raster',
-      tiles: [imergTile(satelliteKey, '{z}', '{y}', '{x}')],
-      tileSize: 256,
-      maxzoom: 6,
-      attribution: '<a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noreferrer">NASA GIBS</a>, GPM IMERG',
-    }
+    const source: RasterSourceSpecification = { type: 'raster', tiles: [imergTile(satelliteKey, '{z}', '{y}', '{x}')], tileSize: 256, maxzoom: 6 }
     map.addSource(SATELLITE_ID, source)
     map.addLayer(
-      {
-        id: SATELLITE_ID,
-        type: 'raster',
-        source: SATELLITE_ID,
-        metadata: { pantau: 'weather' },
-        paint: { 'raster-opacity': 0.6, 'raster-fade-duration': 0 },
-      },
+      { id: SATELLITE_ID, type: 'raster', source: SATELLITE_ID, metadata: { pantau: 'weather' }, paint: { 'raster-opacity': 0.5, 'raster-fade-duration': 0 } },
       map.getLayer(frameId(0)) ? frameId(0) : firstLabelLayer(map),
     )
     return () => {
+      if (!map.style) return
       if (map.getLayer(SATELLITE_ID)) map.removeLayer(SATELLITE_ID)
       if (map.getSource(SATELLITE_ID)) map.removeSource(SATELLITE_ID)
     }
@@ -137,98 +147,43 @@ function WeatherLayer() {
     const before = firstLabelLayer(map)
     frames.forEach((f, i) => {
       const id = frameId(i)
-      const source: RasterSourceSpecification = {
-        type: 'raster',
-        tiles: [`${host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`],
-        tileSize: 256,
-        maxzoom: 7,
-        attribution: '<a href="https://www.rainviewer.com" target="_blank" rel="noreferrer">RainViewer</a>',
-      }
-      map.addSource(id, source)
+      map.addSource(id, { type: 'raster', tiles: [`${host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`], tileSize: 256, maxzoom: 7 })
       map.addLayer(
-        {
-          id,
-          type: 'raster',
-          source: id,
-          metadata: { pantau: 'weather' },
-          layout: { visibility: i === frames.length - 1 ? 'visible' : 'none' },
-          paint: { 'raster-opacity': 0.7, 'raster-fade-duration': 0 },
-        },
+        { id, type: 'raster', source: id, metadata: { pantau: 'weather' }, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 0, delay: 0 }, 'raster-fade-duration': 0 } },
         before,
       )
     })
     return () => {
+      if (!map.style) return
       frames.forEach((_, i) => {
         const id = frameId(i)
         if (map.getLayer(id)) map.removeLayer(id)
         if (map.getSource(id)) map.removeSource(id)
       })
     }
-  }, [map, on, host, framesKey])
+  }, [map, on, host, frames])
 
   useEffect(() => {
-    if (!map || !on) return
+    if (!map || !on || !host) return
     frames.forEach((_, i) => {
       const id = frameId(i)
-      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', i === current ? 'visible' : 'none')
+      if (!map.getLayer(id)) return
+      map.setLayoutProperty(id, 'visibility', touched || i === current ? 'visible' : 'none')
+      map.setPaintProperty(id, 'raster-opacity', i === current ? RADAR_OPACITY : 0)
     })
-  }, [map, on, current, framesKey])
+  }, [map, on, host, current, touched, frames])
 
-  useEffect(() => {
-    if (!playing || frames.length === 0) return
-    const timer = setInterval(() => setFrame((f) => ((f < 0 ? last : f) + 1) % frames.length), FRAME_MS)
-    return () => clearInterval(timer)
-  }, [playing, last, frames.length])
-
-  useEffect(() => {
-    if (!on) {
-      setPlaying(false)
-      setFrame(-1)
-    }
-  }, [on])
-
-  const satelliteNote = satelliteTime ? `satellite estimate from ${formatClock(satelliteTime)} WIB` : 'satellite estimate'
-  useLayerStatus('weather', on, query, { note: `Latest radar, ${satelliteNote} elsewhere`, staleAfterMs: 30 * 60_000 })
-
-  if (!on || (frames.length === 0 && !satelliteKey)) return null
-  const time = frames.length > 0 ? frames[current].time * 1000 : 0
-  return (
-    <div className={styles.timeline} role="group" aria-label="Rain radar playback">
-      {frames.length > 0 && (
-        <>
-          <button
-            type="button"
-            className={styles.play}
-            onClick={() => {
-              if (playing) {
-                setPlaying(false)
-                setFrame(-1)
-              } else setPlaying(true)
-            }}
-            aria-label={playing ? 'Stop radar loop and show latest' : 'Play the last two hours of radar'}
-          >
-            {playing ? <Pause size={16} weight="fill" aria-hidden="true" /> : <Play size={16} weight="fill" aria-hidden="true" />}
-          </button>
-          <span className={styles.time}>
-            <span className="num">{formatClock(time)} WIB</span>
-            <span className={styles.rel}>{current === last ? 'latest radar' : `${Math.round((frames[last].time * 1000 - time) / 60_000)} min earlier`}</span>
-          </span>
-        </>
-      )}
-      {satelliteKey && (
-        <span className={styles.satellite}>
-          <span>{satelliteTime ? <>Satellite rain estimate from <span className="num">{formatClock(satelliteTime)} WIB</span></> : 'Satellite rain estimate'}</span>
-          <span className={styles.rel}>{satelliteTime ? `Where radar is missing, ${formatAgo(satelliteTime)}` : 'Where radar is missing'}</span>
-        </span>
-      )}
-      <span className={styles.credit}>RainViewer, NASA GPM</span>
-    </div>
-  )
+  const zone = 'WIB'
+  const last = frames.at(-1)
+  useLayerStatus('weather', on, query, {
+    note: last ? `Radar at ${clockAt(last.time * 1000, zone)}${satelliteTime ? `, satellite estimate at ${clockAt(satelliteTime, zone)} where there is no radar` : ''}` : undefined,
+    staleAfterMs: 30 * 60_000,
+  })
+  return null
 }
 
 interface Forecast {
   current: {
-    time: string
     temperature_2m: number
     apparent_temperature: number
     relative_humidity_2m: number
@@ -236,13 +191,12 @@ interface Forecast {
     weather_code: number
     wind_speed_10m: number
     wind_direction_10m: number
-    cloud_cover: number
   }
   hourly: { time: string[]; temperature_2m: number[]; precipitation_probability: number[] }
 }
 
 interface AirQuality {
-  current: { pm2_5: number; us_aqi: number }
+  current: { pm2_5: number }
 }
 
 interface Place {
@@ -273,32 +227,30 @@ const codes: Record<number, string> = {
   99: 'Severe thunderstorm with hail',
 }
 
-const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
-
-function aqiWord(aqi: number) {
-  if (aqi <= 50) return 'Good'
-  if (aqi <= 100) return 'Moderate'
-  if (aqi <= 150) return 'Unhealthy for sensitive groups'
-  if (aqi <= 200) return 'Unhealthy'
-  if (aqi <= 300) return 'Very unhealthy'
-  return 'Hazardous'
+function rainWord(hours: { t: string; rain: number }[]): string {
+  const wet = hours.find((h) => h.rain >= 50)
+  if (wet === hours[0] && wet) return 'Rain is likely within the hour.'
+  if (wet) return `Rain is likely from about ${wet.t.slice(11, 16)}.`
+  return hours.some((h) => h.rain >= 25) ? 'A small chance of rain in the next 12 hours.' : 'Rain is unlikely in the next 12 hours.'
 }
 
 export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
   const la = lat.toFixed(2)
   const lo = lon.toFixed(2)
+  const zone = zoneAt(lon, lat)
+  const [copied, setCopied] = useState(false)
   const forecast = useQuery({
-    queryKey: ['forecast', la, lo],
+    queryKey: ['forecast', la, lo, zone],
     queryFn: ({ signal }) =>
       getJson<Forecast>(
-        `https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,cloud_cover&hourly=temperature_2m,precipitation_probability&forecast_hours=12&timezone=Asia%2FJakarta`,
+        `https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,precipitation_probability&forecast_hours=12&timezone=${encodeURIComponent(zoneName(zone))}`,
         signal,
       ),
     staleTime: 15 * 60_000,
   })
   const air = useQuery({
-    queryKey: ['air', la, lo],
-    queryFn: ({ signal }) => getJson<AirQuality>(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${la}&longitude=${lo}&current=pm2_5,us_aqi`, signal),
+    queryKey: ['air-here', la, lo],
+    queryFn: ({ signal }) => getJson<AirQuality>(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${la}&longitude=${lo}&current=pm2_5`, signal),
     staleTime: 30 * 60_000,
   })
   const place = useQuery({
@@ -308,56 +260,78 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
     meta: { persist: true },
   })
 
-  const name = place.data ? place.data.city || place.data.locality || place.data.principalSubdivision || 'Open sea' : 'Weather here'
-  const sub = place.data ? [place.data.principalSubdivision, place.data.countryName].filter(Boolean).join(', ') : formatCoord(lat, lon)
+  const p = place.data
+  const name = p ? p.city || p.locality || p.principalSubdivision || 'Open sea' : place.isError ? 'This spot' : 'Finding this place'
+  const sub = p ? [p.locality !== name ? p.locality : undefined, p.principalSubdivision !== name ? p.principalSubdivision : undefined, p.countryName].filter(Boolean).join(', ') : ''
   const c = forecast.data?.current
   const hours = useMemo(() => {
     const h = forecast.data?.hourly
-    if (!h) return []
-    return h.time.slice(0, 12).map((t, i) => ({ t, temp: h.temperature_2m[i], rain: h.precipitation_probability[i] }))
+    return h ? h.time.slice(0, 12).map((t, i) => ({ t, temp: h.temperature_2m[i], rain: h.precipitation_probability[i] })) : []
   }, [forecast.data])
 
   return (
     <>
       <DetailHeader layer="weather" kind="Weather here" title={name} subtitle={sub || formatCoord(lat, lon)} />
       {forecast.isError ? (
-        <p className={styles.note}>Weather service is not answering. Try again in a minute.</p>
+        <>
+          <Prose>The weather service is not answering.</Prose>
+          <Actions>
+            <ActionButton onClick={() => forecast.refetch()}>Try again</ActionButton>
+          </Actions>
+        </>
       ) : !c ? (
-        <div className={styles.skeletonBlock} aria-label="Loading weather">
-          <span className="skeleton" style={{ width: 120, height: 36 }} />
-          <span className="skeleton" style={{ width: '70%', height: 14 }} />
-          <span className="skeleton" style={{ width: '90%', height: 14 }} />
+        <div className={styles.wait} role="status" aria-label="Loading weather">
+          <span className="skeleton" style={{ width: 130, height: 38 }} />
+          <span className="skeleton" style={{ width: '70%', height: 18 }} />
+          <span className="skeleton" style={{ width: '100%', height: 92 }} />
         </div>
       ) : (
         <>
-          <Lead value={Math.round(c.temperature_2m)} unit="°C" label={`${codes[c.weather_code] ?? 'Mixed conditions'}, feels like ${Math.round(c.apparent_temperature)}°C`} />
+          <Lead value={`${Math.round(c.temperature_2m)}°`} label={`${codes[c.weather_code] ?? 'Mixed conditions'}, feels like ${Math.round(c.apparent_temperature)}°. ${rainWord(hours)}`} />
+          {hours.length > 0 && (
+            <ol className={styles.hours} tabIndex={0} aria-label={`Next 12 hours, ${zone}`}>
+              {hours.map((h) => (
+                <li key={h.t} className={styles.hour}>
+                  <span className={`num ${styles.when}`}>{h.t.slice(11, 16)}</span>
+                  <span className={`num ${styles.temp}`}>{Math.round(h.temp)}°</span>
+                  <span className={styles.bar} aria-hidden="true">
+                    <span style={{ height: `${h.rain}%` }} />
+                  </span>
+                  <span className={`num ${styles.when}`}>
+                    {h.rain}%<span className="sr-only"> chance of rain</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
           <Facts
             rows={[
-              ['Rain now', <span className="num">{c.precipitation} mm</span>],
+              ['Rain now', <span className="num">{c.precipitation > 0 ? `${c.precipitation} mm` : 'None'}</span>],
+              ['Wind', <span className="num">{`${Math.round(c.wind_speed_10m)} km/h from the ${compass(c.wind_direction_10m)}`}</span>],
               ['Humidity', <span className="num">{c.relative_humidity_2m}%</span>],
-              ['Cloud cover', <span className="num">{c.cloud_cover}%</span>],
-              ['Wind', <span className="num">{Math.round(c.wind_speed_10m)} km/h from {compass[Math.round(c.wind_direction_10m / 45) % 8]}</span>],
-              ['Air quality', air.data ? <span className="num">{aqiWord(air.data.current.us_aqi)}, US AQI {air.data.current.us_aqi}, PM2.5 {air.data.current.pm2_5} µg/m³</span> : undefined],
+              ['Air', air.data ? <span className="num">{`${pmWord(air.data.current.pm2_5)}, PM2.5 ${Math.round(air.data.current.pm2_5)} µg/m³ (model)`}</span> : undefined],
+              [
+                'Location',
+                <button
+                  type="button"
+                  className={styles.copy}
+                  onClick={() =>
+                    navigator.clipboard
+                      ?.writeText(`${lat.toFixed(5)}, ${lon.toFixed(5)}`)
+                      .then(() => setCopied(true))
+                      .catch(() => setCopied(false))
+                  }
+                >
+                  <span className="num">{formatCoord(lat, lon)}</span>
+                  <span role="status">{copied ? ', copied' : ''}</span>
+                </button>,
+              ],
             ]}
           />
-          {hours.length > 0 && (
-            <Section>
-              <h3 className={styles.hoursTitle}>Next 12 hours</h3>
-              <ol className={`scroll ${styles.hours}`} tabIndex={0} aria-label="Hourly forecast">
-                {hours.map((h) => (
-                  <li key={h.t} className={styles.hour}>
-                    <span className={styles.hourTime}>{h.t.slice(11, 16)}</span>
-                    <span className="num">{Math.round(h.temp)}°</span>
-                    <span className={`num ${styles.rain}`}>{h.rain}% rain</span>
-                  </li>
-                ))}
-              </ol>
-            </Section>
-          )}
         </>
       )}
       <Section>
-        <ExternalLink href={`https://www.bmkg.go.id/cuaca/prakiraan-cuaca`}>Official forecast on BMKG</ExternalLink>
+        <ExternalLink href="https://www.bmkg.go.id/cuaca/prakiraan-cuaca">Official forecast on BMKG</ExternalLink>
       </Section>
     </>
   )

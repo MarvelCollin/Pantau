@@ -1,0 +1,132 @@
+import { CaretRight, Info, Stack } from '@phosphor-icons/react'
+import { useState } from 'react'
+import { refreshLayer } from '../layers/refresh'
+import { layerInfo, layers } from '../layers/registry'
+import { matchingView } from '../layers/views'
+import { formatAgo } from '../lib/format'
+import { storiesFor, URGENT, type Story } from '../now/stories'
+import { useNews, type News } from '../now/useNews'
+import { useStore } from '../state/store'
+import { LayerRow } from '../ui/LayerRow'
+import { ListRow } from '../ui/ListRow'
+import { LayerMark, Mark } from '../ui/Mark'
+import { ViewChips } from '../ui/ViewChips'
+import { InView } from './InView'
+import styles from './Home.module.css'
+
+const SHOWN = 4
+
+function StoryMark({ story }: { story: Story }) {
+  if (story.figure)
+    return (
+      <span className={`num ${styles.figure}`} data-long={story.figure.length > 3} style={{ color: story.tone }}>
+        {story.figure}
+      </span>
+    )
+  if (story.layer === 'volcanoes') return <Mark shape="volcano" color={story.tone ?? 'var(--c-volcanoes)'} size={30} />
+  return <LayerMark id={story.layer} size={30} />
+}
+
+function StoryRow({ story }: { story: Story }) {
+  const select = useStore((s) => s.select)
+  return <ListRow mark={<StoryMark story={story} />} title={story.title} sub={story.sub} onClick={() => select({ kind: 'item', layer: story.layer, id: story.id }, -1)} />
+}
+
+function listing(names: string[]): string {
+  if (names.length < 2) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+function FirstStory({ news, first }: { news: News; first: Story | undefined }) {
+  if (first) return <StoryRow story={first} />
+  if (news.waiting)
+    return (
+      <div className={styles.waiting} role="status" aria-label="Loading the news">
+        <span className="skeleton" />
+        <span className="skeleton" />
+      </div>
+    )
+  if (news.failed.length > 0) return <p className={styles.trouble}>Some sources are not answering, so there may be news missing here.</p>
+  const { latest } = news
+  if (!latest) return <p className={styles.calm}>No warnings right now.</p>
+  return (
+    <StoryRow
+      story={{ key: 'calm', layer: 'quakes', id: latest.id, weight: 0, title: 'No warnings right now', sub: `Last quake ${formatAgo(latest.time)}, ${latest.place}`, figure: latest.mag.toFixed(1), tone: 'var(--muted)' }}
+    />
+  )
+}
+
+export function Home() {
+  const news = useNews()
+  const enabled = useStore((s) => s.enabled)
+  const open = useStore((s) => s.open)
+  const [all, setAll] = useState(false)
+  const view = matchingView(enabled)
+  const ordered = view && view !== 'overview' ? storiesFor(news.stories, enabled) : news.stories
+  const room = view === 'overview' ? SHOWN : Math.min(SHOWN, Math.max(1, ordered.filter((s) => s.weight >= URGENT || enabled.includes(s.layer)).length))
+  const rest = ordered.slice(1)
+  const shown = all ? rest : rest.slice(0, room - 1)
+
+  return (
+    <div className={styles.home}>
+      <div data-peek className={styles.top}>
+        <ViewChips />
+        <section aria-labelledby="now-title">
+          <h2 id="now-title" className={styles.heading} data-first>
+            In Indonesia now
+          </h2>
+          <FirstStory news={news} first={ordered[0]} />
+        </section>
+      </div>
+      {shown.length > 0 && (
+        <ul className={styles.stories} aria-label="More news">
+          {shown.map((s) => (
+            <li key={s.key}>
+              <StoryRow story={s} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {!all && rest.length > shown.length && (
+        <button type="button" className={styles.more} onClick={() => setAll(true)}>
+          Show {rest.length - shown.length} more
+        </button>
+      )}
+      {news.failed.length > 0 && (
+        <div className={styles.failed} role="status">
+          <p>Cannot reach {listing(news.failed.map((f) => f.name))}. That does not mean nothing happened.</p>
+          <button type="button" onClick={() => news.failed.forEach((f) => refreshLayer(f.layer))}>
+            Try again
+          </button>
+        </div>
+      )}
+      <section aria-labelledby="map-title" className={styles.block}>
+        <h2 id="map-title" className={styles.heading}>
+          On the map
+        </h2>
+        {enabled.length === 0 && <p className={styles.calm}>Nothing yet. Pick a view above, or turn on a layer.</p>}
+        <ul>
+          {layers
+            .filter((l) => enabled.includes(l.id))
+            .map((l) => (
+              <LayerRow key={l.id} info={layerInfo(l.id)} />
+            ))}
+        </ul>
+        <button type="button" className={styles.link} onClick={() => open('layers')}>
+          <Stack size={20} weight="bold" aria-hidden="true" />
+          All {layers.length} layers
+          <CaretRight size={16} weight="bold" aria-hidden="true" />
+        </button>
+      </section>
+      <InView />
+      <div className={styles.block}>
+        <p className={styles.calm}>Pick any empty spot on the map to see the weather there.</p>
+        <button type="button" className={styles.link} onClick={() => open('about')}>
+          <Info size={20} weight="bold" aria-hidden="true" />
+          Theme, sources and about
+          <CaretRight size={16} weight="bold" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  )
+}

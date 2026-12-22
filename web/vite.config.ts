@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/pantau/api': 'http://localhost:8787',
+      '/pantau/api': process.env.PANTAU_API ?? 'http://localhost:8787',
     },
   },
   build: {

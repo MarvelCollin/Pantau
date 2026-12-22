@@ -1,17 +1,18 @@
-import { useEffect, useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import type { FeatureCollection } from 'geojson'
-import { getEnvelope } from '../lib/api'
-import { formatAgo, formatCoord, formatWib } from '../lib/format'
-import { useLayerOn } from '../state/store'
-import { useMapLayer } from '../map/useMapLayer'
-import { mapHooks, useMap } from '../map/context'
+import { useEnvelope } from './useStaticLayer'
+import { formatAgo, formatCoord } from '../lib/format'
+import { distanceKm, type LonLat } from '../lib/geo'
+import { dateAt, zoneAt } from '../lib/time'
+import { dotLayers, labelPaint } from '../map/marks'
+import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
-import { useLayerStatus } from './useLayerStatus'
-import { DetailHeader, ExternalLink, Facts, Gone, Lead, Section } from '../ui/Detail'
-import styles from './quakes.module.css'
+import { useRipples } from '../map/useRipples'
+import { useLayerOn } from '../state/store'
+import { DetailHeader, ExternalLink, Facts, Gone, Lead, Notice, Photo, Section, StaleNote } from '../ui/Detail'
 import { Nearby } from '../ui/Nearby'
-import { distanceKm } from './trails'
+import { isTsunamiRisk } from './facts'
+import { useLayerStatus } from './useLayerStatus'
 
 export interface Quake {
   id: string
@@ -28,109 +29,102 @@ export interface Quake {
   url?: string
 }
 
+const DAY_MS = 24 * 3600_000
+
 export function useQuakes(enabled = true) {
-  return useQuery({
-    queryKey: ['quakes'],
-    queryFn: ({ signal }) => getEnvelope<Quake[]>('/api/quakes', signal),
-    enabled,
-    staleTime: 2 * 60_000,
-    refetchInterval: 2 * 60_000,
-    meta: { persist: true },
-  })
+  return useEnvelope<Quake[]>({ key: 'quakes', path: '/api/quakes', enabled, staleMs: 2 * 60_000, pollMs: 2 * 60_000 })
 }
 
-function toGeoJson(items: Quake[]): FeatureCollection {
-  const now = Date.now()
-  return {
-    type: 'FeatureCollection',
-    features: items.map((q) => ({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [q.lon, q.lat] },
-      properties: {
-        id: q.id,
-        mag: q.mag,
-        recent: now - q.time < 24 * 3600_000 ? 1 : 0,
-        title: `M${q.mag.toFixed(1)} ${q.place}`,
-      },
-    })),
-  }
+function byMagnitude(scale: number) {
+  return ['interpolate', ['linear'], ['get', 'mag'], 2.5, 3.5 * scale, 4, 6 * scale, 5, 9.5 * scale, 6, 14 * scale, 7, 20 * scale]
+}
+
+function depthWord(km: number): string {
+  if (km < 30) return 'very shallow, so shaking is felt more'
+  if (km < 70) return 'shallow'
+  if (km < 300) return 'medium depth'
+  return 'very deep, so shaking is weak at the surface'
 }
 
 function QuakesLayer() {
   const on = useLayerOn('quakes')
   const query = useQuakes(on)
   const palette = usePalette()
-  const color = palette.color('quakes')
   const items = query.data?.items
-  const data = useMemo(() => (items ? toGeoJson(items) : undefined), [items])
 
-  const specs = useMemo(
+  const data = useMemo<FeatureCollection | undefined>(() => {
+    if (!items) return undefined
+    const now = Date.now()
+    return {
+      type: 'FeatureCollection',
+      features: [...items]
+        .sort((a, b) => a.time - b.time)
+        .map((q) => ({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [q.lon, q.lat] },
+          properties: { id: q.id, mag: q.mag, recent: now - q.time < DAY_MS ? 1 : 0, title: `M ${q.mag.toFixed(1)}, ${q.place}` },
+        })),
+    }
+  }, [items])
+
+  const specs = useMemo<LayerSpec[]>(
     () => [
-      {
-        id: 'quakes-circle',
-        type: 'circle' as const,
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['get', 'mag'], 2.5, 3, 5, 8, 7, 18],
-          'circle-color': color,
-          'circle-opacity': ['case', ['==', ['get', 'recent'], 1], 0.55, 0],
-          'circle-stroke-color': color,
-          'circle-stroke-width': ['case', ['==', ['get', 'recent'], 1], 2, 1.5],
-          'circle-stroke-opacity': ['case', ['==', ['get', 'recent'], 1], 1, 0.75],
+      ...dotLayers(
+        {
+          id: 'quakes-circle',
+          radius: ['interpolate', ['linear'], ['zoom'], 2.5, byMagnitude(0.55), 4, byMagnitude(0.75), 6, byMagnitude(1)],
+          color: palette.v('--c-quakes'),
+          opacity: ['case', ['==', ['get', 'recent'], 1], 1, 0.32],
+          sortKey: ['+', ['*', ['get', 'recent'], 10], ['-', 0, ['get', 'mag']]],
         },
-      },
+        palette,
+      ),
       {
         id: 'quakes-label',
-        type: 'symbol' as const,
-        filter: ['>=', ['get', 'mag'], 5],
+        type: 'symbol',
+        filter: ['>=', ['get', 'mag'], ['step', ['zoom'], ['case', ['==', ['get', 'recent'], 1], 5, 6], 5.2, 5]],
         layout: {
           'text-field': ['number-format', ['get', 'mag'], { 'min-fraction-digits': 1, 'max-fraction-digits': 1 }],
           'text-font': ['Noto Sans Bold'],
-          'text-size': 11,
-          'text-offset': [0, 1.6],
-          'text-allow-overlap': false,
+          'text-size': 13,
+          'text-offset': ['interpolate', ['linear'], ['get', 'mag'], 5, ['literal', [0, 0.9]], 7, ['literal', [0, 1.5]]],
+          'text-anchor': 'top',
         },
-        paint: { 'text-color': color, 'text-halo-color': palette.halo, 'text-halo-width': 1.5 },
-      },
+        paint: labelPaint(palette),
+      } as LayerSpec,
     ],
-    [color, palette.halo],
+    [palette],
   )
 
-  useMapLayer({
-    owner: 'quakes',
-    sourceId: 'quakes',
-    source: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-    layers: specs as never,
-    data,
-    visible: on,
-    interactive: ['quakes-circle'],
-  })
+  useMapLayer({ owner: 'quakes', sourceId: 'quakes', layers: specs, data, visible: on, interactive: ['quakes-circle'], belowLabels: 'dots' })
 
-  const map = useMap()
-  useEffect(() => {
-    if (!map) return
-    const fresh = on && items ? items.filter((q) => Date.now() - q.time < 3 * 3600_000 && q.mag >= 3).map((q) => [q.lon, q.lat] as [number, number]) : []
-    mapHooks.pulses('quake', fresh)
-    return () => mapHooks.pulses('quake', [])
-  }, [map, on, items])
+  const fresh = useMemo<LonLat[]>(() => {
+    if (!on || !items) return []
+    return items.filter((q) => Date.now() - q.time < 3 * 3600_000 && q.mag >= 3).map((q) => [q.lon, q.lat])
+  }, [on, items])
+  useRipples(fresh)
 
-  useLayerStatus('quakes', on, query, { count: items?.length, note: 'recent', staleAfterMs: 5 * 60_000 })
+  const today = items?.filter((q) => Date.now() - q.time < DAY_MS).length
+  useLayerStatus('quakes', on, query, { count: today, note: `in 24 hours, ${items?.length ?? 0} recent`, staleAfterMs: 10 * 60_000 })
   return null
 }
 
 function QuakeDetail({ id }: { id: string }) {
   const { data } = useQuakes()
   const q = data?.items.find((i) => i.id === id)
-  if (!q) return <Gone layer="quakes" loading={!data} />
+  if (!q) return <Gone layer="quakes" loading={data ? false : undefined} />
+  const here: LonLat = [q.lon, q.lat]
+  const near = (data?.items ?? [])
+    .map((o) => ({ o, km: distanceKm([o.lon, o.lat], here) }))
+    .filter(({ o, km }) => o.id !== q.id && km <= 150)
+    .slice(0, 5)
 
   return (
     <>
-      <DetailHeader layer="quakes" title={q.place} subtitle={`${formatWib(q.time)}, ${formatAgo(q.time)}`} />
-      <Lead value={q.mag.toFixed(1)} unit="magnitude" label={`Depth ${q.depthKm} km`} />
-      {q.tsunami && (
-        <p className={styles.tsunami} data-risk={/tsunami possible/i.test(q.tsunami) || (/berpotensi tsunami/i.test(q.tsunami) && !/tidak/i.test(q.tsunami))}>
-          {q.tsunami}
-        </p>
-      )}
+      <DetailHeader layer="quakes" title={q.place} subtitle={`${formatAgo(q.time)}, ${dateAt(q.time, zoneAt(q.lon, q.lat))}`} />
+      <StaleNote layer="quakes" />
+      <Lead value={`M ${q.mag.toFixed(1)}`} label={`${Math.round(q.depthKm)} km deep, ${depthWord(q.depthKm)}`} />
+      {q.tsunami && (isTsunamiRisk(q) ? <Notice tone="danger">{q.tsunami}</Notice> : <p>{q.tsunami}</p>)}
       <Facts
         rows={[
           ['Felt in', q.felt],
@@ -138,25 +132,11 @@ function QuakeDetail({ id }: { id: string }) {
           ['Reported by', q.source],
         ]}
       />
-      {q.shakemap && (
-        <Section>
-          <img className={styles.shakemap} src={q.shakemap} alt={`BMKG shake intensity map for the earthquake near ${q.place}`} width={640} height={640} loading="lazy" />
-        </Section>
-      )}
+      {q.shakemap && <Photo src={q.shakemap} width={640} height={640} alt={`Shake intensity map for the earthquake near ${q.place}`} credit="Shake map by BMKG" />}
       <Nearby
-        title="Other recent earthquakes within 150 km"
+        title="Also within 150 km"
         layer="quakes"
-        empty="No other recent earthquakes recorded nearby."
-        items={(data?.items ?? [])
-          .filter((o) => o.id !== q.id && distanceKm([o.lon, o.lat], [q.lon, q.lat]) <= 150)
-          .slice(0, 8)
-          .map((o) => ({
-            id: o.id,
-            lon: o.lon,
-            lat: o.lat,
-            label: `M${o.mag.toFixed(1)}, ${Math.round(distanceKm([o.lon, o.lat], [q.lon, q.lat]))} km away`,
-            sub: formatAgo(o.time),
-          }))}
+        items={near.map(({ o, km }) => ({ id: o.id, label: `M ${o.mag.toFixed(1)}, ${o.place}`, sub: `${formatAgo(o.time)}, ${Math.round(km)} km from this one` }))}
       />
       <Section>
         {q.url ? (

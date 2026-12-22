@@ -66,6 +66,31 @@ export const towns: [name: string, region: string, lon: number, lat: number][] =
   ['Timika', 'Papua Tengah', 136.89, -4.55],
   ['Wamena', 'Papua Pegunungan', 138.95, -4.09],
   ['Merauke', 'Papua Selatan', 140.4, -8.49],
+  ['Bogor', 'Jawa Barat', 106.8, -6.6],
+  ['Depok', 'Jawa Barat', 106.82, -6.4],
+  ['Bekasi', 'Jawa Barat', 106.99, -6.24],
+  ['Tangerang', 'Banten', 106.63, -6.18],
+  ['Cirebon', 'Jawa Barat', 108.56, -6.73],
+  ['Tasikmalaya', 'Jawa Barat', 108.22, -7.33],
+  ['Sukabumi', 'Jawa Barat', 106.93, -6.92],
+  ['Tegal', 'Jawa Tengah', 109.14, -6.87],
+  ['Purwokerto', 'Jawa Tengah', 109.24, -7.43],
+  ['Magelang', 'Jawa Tengah', 110.22, -7.48],
+  ['Solo', 'Jawa Tengah', 110.83, -7.57],
+  ['Malang', 'Jawa Timur', 112.63, -7.98],
+  ['Kediri', 'Jawa Timur', 112.01, -7.82],
+  ['Madiun', 'Jawa Timur', 111.52, -7.63],
+  ['Jember', 'Jawa Timur', 113.7, -8.17],
+  ['Banyuwangi', 'Jawa Timur', 114.37, -8.22],
+  ['Batam', 'Kepulauan Riau', 104.03, 1.08],
+  ['Bukittinggi', 'Sumatera Barat', 100.37, -0.31],
+  ['Pematangsiantar', 'Sumatera Utara', 99.06, 2.96],
+  ['Sibolga', 'Sumatera Utara', 98.78, 1.74],
+  ['Lhokseumawe', 'Aceh', 97.15, 5.18],
+  ['Bima', 'Nusa Tenggara Barat', 118.73, -8.46],
+  ['Labuan Bajo', 'Nusa Tenggara Timur', 119.88, -8.49],
+  ['Bontang', 'Kalimantan Timur', 117.5, 0.13],
+  ['Parepare', 'Sulawesi Selatan', 119.63, -4.01],
   ['Kuching', 'Sarawak, Malaysia', 110.35, 1.55],
   ['Singapore', 'Singapore', 103.82, 1.35],
   ['Kuala Lumpur', 'Malaysia', 101.69, 3.14],
@@ -122,15 +147,17 @@ const places: [Kind, string, number, number, number][] = [
   ['island', 'Java', 109.6, -7.45, 2],
 ]
 
+const SHELF = new Set(['Java Sea', 'Arafura Sea'])
+
 export const overviewLabels: FeatureCollection = {
   type: 'FeatureCollection',
   features: [
-    ...places.map(([kind, name, lon, lat, rank]) => ({ kind, name, lon, lat, rank })),
-    ...cities.map(([name, , lon, lat]) => ({ kind: 'city' as const, name, lon, lat, rank: name === 'Jakarta' ? 1 : 2 })),
-    ...neighbours.map(([name, lon, lat]) => ({ kind: 'city' as const, name, lon, lat, rank: 3 })),
+    ...places.map(([kind, name, lon, lat, rank]) => ({ kind, name, lon, lat, rank, deep: !SHELF.has(name) })),
+    ...cities.map(([name, , lon, lat]) => ({ kind: 'city' as const, name, lon, lat, rank: name === 'Jakarta' ? 1 : 2, deep: false })),
+    ...neighbours.map(([name, lon, lat]) => ({ kind: 'city' as const, name, lon, lat, rank: 3, deep: false })),
   ].map((p) => ({
     type: 'Feature' as const,
     geometry: { type: 'Point' as const, coordinates: [p.lon, p.lat] },
-    properties: { kind: p.kind, name: p.name, rank: p.rank },
+    properties: { kind: p.kind, name: p.name, rank: p.rank, deep: p.deep },
   })),
 }

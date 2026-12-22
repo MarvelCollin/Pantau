@@ -1,0 +1,101 @@
+.panel {
+  position: absolute;
+  top: var(--inset);
+  left: calc(var(--inset) + env(safe-area-inset-left, 0px));
+  z-index: var(--z-panel);
+  display: flex;
+  flex-direction: column;
+  width: var(--panel-w);
+  max-height: calc(100% - 2 * var(--inset));
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  box-shadow: var(--float);
+}
+
+.top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s3) var(--s2) var(--s4);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-size: 1.3125rem;
+  font-weight: 750;
+  font-stretch: 84%;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  border-radius: var(--r-sm);
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 44px;
+  padding: 0 4px 0 var(--s3);
+  border-radius: var(--r-full);
+  background: var(--panel-sunk);
+}
+
+.field > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.field:focus-within {
+  outline: 3px solid var(--action);
+  outline-offset: -1px;
+}
+
+.field button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+
+.field button:hover {
+  background: var(--panel-press);
+}
+
+.field kbd {
+  flex: none;
+  width: 24px;
+  margin-right: var(--s2);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.body {
+  position: relative;
+  min-height: 0;
+  padding: var(--s2) var(--s4) var(--s4);
+  outline: none;
+}
+
+@media (max-height: 520px) {
+  .top {
+    padding-top: var(--s2);
+  }
+
+  .brand span {
+    display: none;
+  }
+}

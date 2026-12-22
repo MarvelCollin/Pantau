@@ -1,231 +1,214 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import type { FeatureCollection } from 'geojson'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Feature } from 'geojson'
 import type { OMMJsonObject } from 'satellite.js'
 import { getJson } from '../lib/api'
 import { formatCoord, formatNumber } from '../lib/format'
-import { useLayerOn, useStore } from '../state/store'
-import { useMapLayer } from '../map/useMapLayer'
+import { unwrap, type LonLat } from '../lib/geo'
+import { useNow } from '../lib/useNow'
+import { useMap } from '../map/context'
+import { settle } from '../map/focus'
+import { labelOffset, labelPaint } from '../map/marks'
+import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
+import { useMotionLoop } from '../map/useMotionLoop'
 import { usePalette } from '../map/usePalette'
+import { frameInterval } from '../motion/tracker'
+import { useLayerOn, useSelectedId, useStore } from '../state/store'
+import { DetailHeader, ExternalLink, Facts, Gone, Prose, Section, Stats } from '../ui/Detail'
+import type { PathPoint, SatPosition, WorkerIn, WorkerOut } from '../workers/satellites.worker'
+import { satelliteName, tidySatellites } from './satelliteList'
 import { useLayerStatus } from './useLayerStatus'
-import { DetailHeader, ExternalLink, Facts, Gone, Lead, Section } from '../ui/Detail'
-import type { SatPosition, WorkerIn, WorkerOut } from '../workers/satellites.worker'
+import { useEnvelope } from './useStaticLayer'
 
-const GROUPS = ['stations', 'visual']
-const TICK_MS = 2000
+const GROUND_SPEED = 7300
+const TRACK_EVERY_MS = 5 * 60_000
 
-async function fetchGroups(signal: AbortSignal) {
-  const lists = await Promise.all(
-    GROUPS.map((g) => getJson<OMMJsonObject[]>(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=json`, signal)),
-  )
-  const seen = new Set<string>()
-  const items = lists.flat().filter((o) => {
-    const id = String(o.NORAD_CAT_ID)
-    if (seen.has(id)) return false
-    seen.add(id)
-    return true
-  })
-  return { fetchedAt: Date.now(), items }
+async function straightFromSource(signal: AbortSignal) {
+  const lists = await Promise.all(['stations', 'visual'].map((group) => getJson<OMMJsonObject[]>(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=json`, signal)))
+  return { fetchedAt: Date.now(), items: lists.flat() }
 }
 
-function useElements(enabled: boolean) {
-  return useQuery({
-    queryKey: ['satellites', GROUPS.join(',')],
-    queryFn: ({ signal }) => fetchGroups(signal),
-    enabled,
-    staleTime: 6 * 3600_000,
-    gcTime: 24 * 3600_000,
-    meta: { persist: true },
-  })
+export function useElements(enabled: boolean) {
+  const query = useEnvelope<OMMJsonObject[]>({ key: 'satellites', path: '/api/satellites', fallback: straightFromSource, enabled, staleMs: 6 * 3600_000, pollMs: 6 * 3600_000 })
+  const raw = query.data
+  const data = useMemo(() => raw && { ...raw, items: tidySatellites(raw.items) }, [raw])
+  return { ...query, data }
 }
 
-let latest: SatPosition[] = []
-const listeners = new Set<() => void>()
-let track: { id: string; past: [number, number][][]; future: [number, number][][] } | null = null
-
-function useSatPositions() {
-  const [, force] = useState(0)
-  useEffect(() => {
-    const fn = () => force((n) => n + 1)
-    listeners.add(fn)
-    return () => {
-      listeners.delete(fn)
-    }
-  }, [])
-  return latest
-}
+const live: { positions: SatPosition[]; path: { id: string; points: PathPoint[] } | null } = { positions: [], path: null }
 
 function SatellitesLayer() {
   const on = useLayerOn('satellites')
   const query = useElements(on)
   const palette = usePalette()
-  const color = palette.color('satellites')
+  const map = useMap()
   const worker = useRef<Worker | null>(null)
-  const positions = useSatPositions()
-  const selected = useStore((s) => (s.selection?.kind === 'item' && s.selection.layer === 'satellites' ? s.selection.id : null))
-
-  useEffect(() => {
-    if (!on) return
-    const w = new Worker(new URL('../workers/satellites.worker.ts', import.meta.url), { type: 'module' })
-    worker.current = w
-    w.onmessage = (e: MessageEvent<WorkerOut>) => {
-      if (e.data.type === 'positions') latest = e.data.items
-      else track = { id: e.data.id, past: e.data.past, future: e.data.future }
-      listeners.forEach((fn) => fn())
-    }
-    return () => {
-      w.terminate()
-      worker.current = null
-      latest = []
-      track = null
-    }
-  }, [on])
-
+  const selected = useSelectedId('satellites')
   const items = query.data?.items
-  useEffect(() => {
-    const w = worker.current
-    if (!w || !items) return
-    w.postMessage({ type: 'load', omm: items } satisfies WorkerIn)
-    const tick = () => {
-      if (document.visibilityState === 'visible') w.postMessage({ type: 'tick', time: Date.now() } satisfies WorkerIn)
-    }
-    tick()
-    const timer = setInterval(tick, TICK_MS)
-    return () => clearInterval(timer)
-  }, [items, on])
+  const names = useMemo(() => new Map((items ?? []).map((o) => [String(o.NORAD_CAT_ID), satelliteName(o)])), [items])
+  const [overhead, setOverhead] = useState<number>()
 
-  useEffect(() => {
-    const w = worker.current
-    if (!w || !selected || !items) return
-    const ask = () => w.postMessage({ type: 'track', id: selected, time: Date.now() } satisfies WorkerIn)
-    ask()
-    const timer = setInterval(ask, 60_000)
-    return () => clearInterval(timer)
-  }, [selected, items, on])
-
-  const data = useMemo<FeatureCollection>(() => {
-    const features: FeatureCollection['features'] = positions.map((p) => ({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-      properties: { id: p.id, kind: 'sat', label: p.name, title: `${p.name}, ${formatNumber(Math.round(p.altKm))} km up` },
-    }))
-    if (track && track.id === selected) {
-      features.push({ type: 'Feature', geometry: { type: 'MultiLineString', coordinates: track.future }, properties: { kind: 'track' } })
-      features.push({ type: 'Feature', geometry: { type: 'MultiLineString', coordinates: track.past }, properties: { kind: 'past' } })
-    }
-    return { type: 'FeatureCollection', features }
-  }, [positions, selected])
-
-  const specs = useMemo(
-    () => [
-      {
-        id: 'satellites-track',
-        type: 'line' as const,
-        filter: ['==', ['get', 'kind'], 'track'],
-        paint: { 'line-color': color, 'line-width': 1.5, 'line-dasharray': [2, 2], 'line-opacity': 0.8 },
-      },
-      {
-        id: 'satellites-past',
-        type: 'line' as const,
-        filter: ['==', ['get', 'kind'], 'past'],
-        layout: { 'line-cap': 'round' },
-        paint: { 'line-color': color, 'line-width': 2.5, 'line-opacity': 0.85 },
-      },
+  const specs = useMemo<LayerSpec[]>(() => {
+    const color = palette.v('--c-satellites')
+    return [
+      { id: 'satellites-next', type: 'line', filter: ['==', ['get', 'role'], 'next'], layout: { 'line-cap': 'round' }, paint: { 'line-color': color, 'line-width': 2, 'line-dasharray': [0.1, 2.4], 'line-opacity': 0.8 } },
+      { id: 'satellites-past', type: 'line', filter: ['==', ['get', 'role'], 'past'], layout: { 'line-cap': 'round' }, paint: { 'line-color': color, 'line-width': 2.5, 'line-opacity': 0.55 } },
+      { id: 'satellites-ring', type: 'symbol', filter: ['==', ['get', 'role'], 'ring'], layout: { 'icon-image': 'ring', 'icon-allow-overlap': true, 'icon-ignore-placement': true } },
       {
         id: 'satellites-icon',
-        type: 'symbol' as const,
-        filter: ['==', ['get', 'kind'], 'sat'],
+        type: 'symbol',
+        filter: ['==', ['get', 'role'], 'sat'],
         layout: {
-          'icon-image': 'diamond',
-          'icon-size': 0.32,
+          'icon-image': 'satellite-satellite',
+          'icon-size': ['case', ['==', ['get', 'main'], 1], 0.95, 0.55],
+          'icon-rotate': 45,
           'icon-allow-overlap': true,
-          'text-field': ['step', ['zoom'], '', 5, ['get', 'label']],
-          'text-font': ['Noto Sans Regular'],
-          'text-size': 10,
-          'text-offset': [0, 1.1],
+          'icon-ignore-placement': true,
+          'symbol-sort-key': ['get', 'main'],
+          'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'main'], 1], ['get', 'label'], ''], 5, ['get', 'label']],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 12,
+          'text-offset': labelOffset(selected, 1.3),
           'text-anchor': 'top',
           'text-optional': true,
         },
-        paint: {
-          'icon-color': color,
-          'icon-halo-color': palette.halo,
-          'icon-halo-width': 1.5,
-          'text-color': color,
-          'text-halo-color': palette.halo,
-          'text-halo-width': 1.5,
-        },
+        paint: labelPaint(palette),
       },
-    ],
-    [color, palette.halo],
+    ] as LayerSpec[]
+  }, [palette, selected])
+  const push = useMapLayer({ owner: 'satellites', sourceId: 'satellites', layers: specs, visible: on, interactive: ['satellites-icon'], moving: true })
+
+  const paint = useRef(() => {})
+  paint.current = () => {
+    const features: Feature[] = []
+    for (const p of live.positions) {
+      const name = names.get(p.id)
+      if (!name) continue
+      const at: LonLat = [p.lon, p.lat]
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: at },
+        properties: { id: p.id, role: 'sat', main: /station|telescope/i.test(name) ? 1 : 0, label: name, title: `${name}, ${formatNumber(Math.round(p.altKm))} km up` },
+      })
+      if (p.id !== selected) continue
+      features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'ring' } })
+      if (live.path?.id !== selected) continue
+      const now = Date.now()
+      const past = live.path.points.filter((q) => q.t < now).map((q): LonLat => [q.lon, q.lat])
+      const next = live.path.points.filter((q) => q.t > now).map((q): LonLat => [q.lon, q.lat])
+      const before = unwrap([at, ...past.reverse()])
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: before }, properties: { role: 'past' } })
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: unwrap([at, ...next]) }, properties: { role: 'next' } })
+    }
+    push({ type: 'FeatureCollection', features })
+  }
+
+  useEffect(() => {
+    if (!on || !items) return
+    const w = new Worker(new URL('../workers/satellites.worker.ts', import.meta.url), { type: 'module' })
+    worker.current = w
+    w.onmessage = (e: MessageEvent<WorkerOut>) => {
+      if (e.data.type === 'positions') live.positions = e.data.items
+      else live.path = { id: e.data.id, points: e.data.points }
+      paint.current()
+    }
+    w.postMessage({ type: 'load', omm: items } satisfies WorkerIn)
+    return () => {
+      w.terminate()
+      worker.current = null
+      live.positions = []
+      live.path = null
+    }
+  }, [on, items])
+
+  const draw = useCallback(
+    (now: number) => {
+      if (!map || !worker.current) return 200
+      worker.current.postMessage({ type: 'tick', time: now } satisfies WorkerIn)
+      return Math.max(60, frameInterval(GROUND_SPEED, map.getCenter().lat, map.getZoom(), 0.5))
+    },
+    [map],
   )
+  useMotionLoop(on && !!items, draw, items)
 
-  useMapLayer({
-    owner: 'satellites',
-    sourceId: 'satellites',
-    source: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-    layers: specs as never,
-    data,
-    visible: on,
-    interactive: ['satellites-icon'],
-  })
+  useEffect(() => {
+    if (!on || !selected || !items) return
+    const ask = () => worker.current?.postMessage({ type: 'track', id: selected, time: Date.now() } satisfies WorkerIn)
+    ask()
+    const timer = setInterval(ask, TRACK_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [on, selected, items])
 
-  const view = useStore((s) => s.view)
-  const overhead = useMemo(() => {
-    if (!view) return positions.length
-    const [w, s, e, n] = view.bounds
-    return positions.filter((p) => p.lat >= s && p.lat <= n && p.lon >= w && p.lon <= e).length
-  }, [positions, view])
+  const selection = useStore((s) => s.selection)
+  useEffect(() => {
+    if (!map || !selected || selection?.kind !== 'item') return
+    const timer = setInterval(() => {
+      const p = live.positions.find((s) => s.id === selected)
+      if (p) settle(selection, [p.lon, p.lat])
+    }, 200)
+    return () => clearInterval(timer)
+  }, [map, selection, selected])
 
-  useLayerStatus('satellites', on, query, {
-    count: positions.length ? overhead : undefined,
-    note: `over this view of ${positions.length}`,
-    staleAfterMs: 48 * 3600_000,
-  })
+  useEffect(() => {
+    if (!on) return
+    const count = () => {
+      const bounds = useStore.getState().view?.bounds
+      if (!bounds || live.positions.length === 0) return
+      const [w, s, e, n] = bounds
+      setOverhead(live.positions.filter((p) => p.lat >= s && p.lat <= n && p.lon >= w && p.lon <= e).length)
+    }
+    const timer = setInterval(count, 2000)
+    return () => clearInterval(timer)
+  }, [on])
+
+  useLayerStatus('satellites', on, query, { count: items ? overhead : undefined, note: `over this view, of ${items?.length ?? 0}`, staleAfterMs: 48 * 3600_000 })
   return null
 }
 
 const EARTH_KM = 6371
 const MU = 398600.4418
 
-function orbit(o: OMMJsonObject) {
+function orbitOf(o: OMMJsonObject) {
   const n = (Number(o.MEAN_MOTION) * 2 * Math.PI) / 86400
   const a = Math.cbrt(MU / (n * n))
   const e = Number(o.ECCENTRICITY)
   return {
     periodMin: 1440 / Number(o.MEAN_MOTION),
-    perigee: a * (1 - e) - EARTH_KM,
-    apogee: a * (1 + e) - EARTH_KM,
-    inclination: Number(o.INCLINATION),
+    low: a * (1 - e) - EARTH_KM,
+    high: a * (1 + e) - EARTH_KM,
+    tilt: Number(o.INCLINATION),
     launched: o.OBJECT_ID?.slice(0, 4),
-    epoch: o.EPOCH,
   }
 }
 
 function SatelliteDetail({ id }: { id: string }) {
-  const positions = useSatPositions()
-  const elements = useElements(true).data?.items.find((o) => String(o.NORAD_CAT_ID) === id)
-  const info = elements ? orbit(elements) : undefined
-  const p = positions.find((s) => s.id === id)
-  if (!p) return positions.length ? <Gone layer="satellites" /> : <DetailHeader layer="satellites" title="Working out position" />
+  useNow(1000)
+  const { data } = useElements(true)
+  const elements = data?.items.find((o) => String(o.NORAD_CAT_ID) === id)
+  if (!elements) return <Gone layer="satellites" loading={data ? false : undefined} />
+  const p = live.positions.find((s) => s.id === id)
+  const orbit = orbitOf(elements)
 
   return (
     <>
-      <DetailHeader layer="satellites" title={p.name} subtitle={`NORAD ${p.id}`} />
-      <Lead value={formatNumber(Math.round(p.altKm))} unit="km" label="Height above the earth" />
+      <DetailHeader layer="satellites" title={satelliteName(elements)} subtitle={orbit.launched ? `Launched in ${orbit.launched}` : undefined} />
+      <Stats
+        items={[
+          { label: 'Height', value: p ? formatNumber(Math.round(p.altKm)) : '...', unit: 'km' },
+          { label: 'Speed', value: p ? formatNumber(Math.round((p.speedKms * 3600) / 100) * 100) : '...', unit: 'km/h' },
+          { label: 'One lap', value: Math.round(orbit.periodMin), unit: 'min' },
+        ]}
+      />
+      <Prose>The solid line is where it was in the last 45 minutes. The dotted line is where it goes in the next hour and a half.</Prose>
       <Facts
         rows={[
-          ['Speed', <span className="num">{p.speedKms.toFixed(2)} km/s, {formatNumber(Math.round(p.speedKms * 3600))} km/h</span>],
-          ['Above', <span className="num">{formatCoord(p.lat, p.lon)}</span>],
-          ['Orbit time', info ? <span className="num">{Math.round(info.periodMin)} min, {(1440 / info.periodMin).toFixed(1)} laps a day</span> : undefined],
-          ['Height range', info ? <span className="num">{formatNumber(Math.round(info.perigee))} to {formatNumber(Math.round(info.apogee))} km</span> : undefined],
-          ['Inclination', info ? <span className="num">{info.inclination.toFixed(1)}°</span> : undefined],
-          ['Launched', info?.launched],
-          ['Path', 'Solid line is the last 45 minutes, dashed is the next 100'],
+          ['Now above', p ? <span className="num">{formatCoord(p.lat, p.lon)}</span> : undefined],
+          ['Orbit', <span className="num">{formatNumber(Math.round(orbit.low))} to {formatNumber(Math.round(orbit.high))} km high, tilted {orbit.tilt.toFixed(1)}°</span>],
+          ['Catalog number', id],
         ]}
       />
       <Section>
-        <ExternalLink href={`https://celestrak.org/satcat/table-satcat.php?CATNR=${p.id}`}>Catalog entry on CelesTrak</ExternalLink>
-        <ExternalLink href={`https://www.n2yo.com/satellite/?s=${p.id}`}>Pass predictions on N2YO</ExternalLink>
+        <ExternalLink href={`https://www.n2yo.com/satellite/?s=${id}`}>When it passes over you, on N2YO</ExternalLink>
+        <ExternalLink href={`https://celestrak.org/satcat/table-satcat.php?CATNR=${id}`}>Catalog entry on CelesTrak</ExternalLink>
       </Section>
     </>
   )

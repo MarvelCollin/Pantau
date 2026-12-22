@@ -1,16 +1,17 @@
 import { useMemo } from 'react'
-import type { FeatureCollection } from 'geojson'
-import { formatCoord, formatNumber } from '../lib/format'
-import { useLayerOn } from '../state/store'
-import { useMapLayer } from '../map/useMapLayer'
-import { usePalette } from '../map/usePalette'
-import { cssVar } from '../theme'
-import { useLayerStatus } from './useLayerStatus'
-import { getEnvelope } from '../lib/api'
 import { useQuery } from '@tanstack/react-query'
-import styles from './volcanoes.module.css'
+import type { FeatureCollection } from 'geojson'
+import { Cube } from '@phosphor-icons/react'
+import { getEnvelope } from '../lib/api'
+import { formatCoord, formatNumber } from '../lib/format'
+import { camera } from '../map/camera'
+import { labelOffset, labelPaint } from '../map/marks'
+import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
+import { usePalette } from '../map/usePalette'
+import { useLayerOn, useSelectedId, useStore } from '../state/store'
+import { ActionButton, Actions, DetailHeader, ExternalLink, Facts, Gone, Lead, More, Notice, Photo, Prose, Section, StaleNote } from '../ui/Detail'
+import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
-import { DetailHeader, ExternalLink, Facts, Gone, Lead, Section } from '../ui/Detail'
 
 export interface Volcano {
   code: string
@@ -26,21 +27,22 @@ export interface Volcano {
   notice?: string
 }
 
-export const levelNames: Record<Volcano['level'], { id: string; en: string; roman: string }> = {
-  1: { id: 'Normal', en: 'Normal', roman: 'I' },
-  2: { id: 'Waspada', en: 'Advisory', roman: 'II' },
-  3: { id: 'Siaga', en: 'Watch', roman: 'III' },
-  4: { id: 'Awas', en: 'Warning', roman: 'IV' },
+export const levels: Record<Volcano['level'], { id: string; roman: string; means: string }> = {
+  1: { id: 'Normal', roman: 'I', means: 'No unusual activity.' },
+  2: { id: 'Waspada', roman: 'II', means: 'Activity is above normal. Stay out of the closed area around the crater.' },
+  3: { id: 'Siaga', roman: 'III', means: 'Activity is rising and an eruption is possible. Keep well away from the slopes named in the advice.' },
+  4: { id: 'Awas', roman: 'IV', means: 'An eruption is under way or close. Follow evacuation orders.' },
 }
 
 export function useVolcanoes(enabled = true) {
-  return useEnvelope<Volcano[]>({ key: 'volcanoes', path: '/api/volcanoes', enabled, staleMs: 30 * 60_000, pollMs: 30 * 60_000 })
+  return useEnvelope<Volcano[]>({ key: 'volcanoes', path: '/api/volcanoes', enabled, staleMs: 15 * 60_000, pollMs: 15 * 60_000 })
 }
 
 function VolcanoesLayer() {
   const on = useLayerOn('volcanoes')
   const query = useVolcanoes(on)
   const palette = usePalette()
+  const selected = useSelectedId('volcanoes')
   const items = query.data?.items
 
   const data = useMemo<FeatureCollection | undefined>(
@@ -50,64 +52,40 @@ function VolcanoesLayer() {
         features: items.map((v) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [v.lon, v.lat] },
-          properties: {
-            id: v.code,
-            level: v.level,
-            roman: levelNames[v.level].roman,
-            title: `${v.name}, level ${levelNames[v.level].roman} ${levelNames[v.level].id}`,
-          },
+          properties: { id: v.code, level: v.level, name: v.name, title: `${v.name}, level ${levels[v.level].roman} ${levels[v.level].id}` },
         })),
       },
     [items],
   )
 
-  const specs = useMemo(() => {
-    const levelColor = ['match', ['get', 'level'], 4, cssVar('--lvl-4'), 3, cssVar('--lvl-3'), 2, cssVar('--lvl-2'), cssVar('--lvl-1')]
+  const specs = useMemo<LayerSpec[]>(() => {
+    const byLevel = (four: number, three: number, two: number, one: number) => ['match', ['get', 'level'], 4, four, 3, three, 2, two, one]
     return [
       {
         id: 'volcanoes-icon',
-        type: 'symbol' as const,
+        type: 'symbol',
         layout: {
-          'icon-image': 'triangle',
-          'icon-size': ['match', ['get', 'level'], 4, 0.85, 3, 0.75, 2, 0.6, 0.48],
+          'icon-image': ['concat', 'volcano-l', ['get', 'level']],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 2, byLevel(0.62, 0.55, 0.34, 0.26), 5, byLevel(0.95, 0.85, 0.6, 0.46), 9, byLevel(1.25, 1.15, 0.95, 0.85)],
           'icon-allow-overlap': true,
-          'symbol-sort-key': ['-', 0, ['get', 'level']],
-          'text-field': ['step', ['zoom'], ['case', ['>=', ['get', 'level'], 3], ['get', 'roman'], ''], 7, ['case', ['>=', ['get', 'level'], 2], ['get', 'roman'], '']],
+          'icon-ignore-placement': true,
+          'symbol-sort-key': ['get', 'level'],
+          'text-field': ['step', ['zoom'], ['case', ['>=', ['get', 'level'], 3], ['get', 'name'], ''], 7, ['case', ['>=', ['get', 'level'], 2], ['get', 'name'], ''], 9, ['get', 'name']],
           'text-font': ['Noto Sans Bold'],
-          'text-size': 11,
-          'text-offset': [0, 1.3],
+          'text-size': 12.5,
+          'text-offset': labelOffset(selected, 1.1),
           'text-anchor': 'top',
           'text-optional': true,
         },
-        paint: {
-          'icon-color': levelColor,
-          'icon-opacity': 1,
-          'icon-halo-color': palette.halo,
-          'icon-halo-width': 1.5,
-          'text-color': levelColor,
-          'text-halo-color': palette.halo,
-          'text-halo-width': 1.5,
-        },
+        paint: labelPaint(palette),
       },
-    ]
-  }, [palette])
+    ] as unknown as LayerSpec[]
+  }, [palette, selected])
 
-  useMapLayer({
-    owner: 'volcanoes',
-    sourceId: 'volcanoes',
-    source: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-    layers: specs as never,
-    data,
-    visible: on,
-    interactive: ['volcanoes-icon'],
-  })
+  useMapLayer({ owner: 'volcanoes', sourceId: 'volcanoes', layers: specs, data, visible: on, interactive: ['volcanoes-icon'] })
 
   const alerts = items?.filter((v) => v.level >= 2).length
-  useLayerStatus('volcanoes', on, query, {
-    count: alerts,
-    note: `above normal of ${items?.length ?? 0}`,
-    staleAfterMs: 2 * 3600_000,
-  })
+  useLayerStatus('volcanoes', on, query, { count: alerts, note: `of ${items?.length ?? 0} above normal`, staleAfterMs: 2 * 3600_000 })
   return null
 }
 
@@ -122,8 +100,16 @@ interface VolcanoReport {
   advice?: string
 }
 
+const reportDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+function reportDay(period: string): string {
+  const day = /\d{4}-\d{2}-\d{2}/.exec(period)?.[0]
+  const time = day ? Date.parse(`${day}T00:00:00Z`) : NaN
+  return Number.isNaN(time) ? period : `Report for ${reportDate.format(time)}`
+}
+
 function Report({ code, name }: { code: string; name: string }) {
-  const { data, isPending, isError } = useQuery({
+  const { data, isPending } = useQuery({
     queryKey: ['volcano-report', code],
     queryFn: ({ signal }) => getEnvelope<VolcanoReport>(`/api/volcanoes/report?code=${code}`, signal),
     staleTime: 30 * 60_000,
@@ -131,79 +117,76 @@ function Report({ code, name }: { code: string; name: string }) {
   })
   if (isPending)
     return (
-      <Section>
-        <span className="skeleton" style={{ width: '100%', aspectRatio: '4 / 3' }} aria-label="Loading the latest report" />
+      <Section title="Latest observation">
+        <span className="skeleton" style={{ width: '100%', height: 20 }} />
+        <span className="skeleton" style={{ width: '70%', height: 20 }} />
       </Section>
     )
-  if (isError || !data) return null
+  if (!data) return null
   const r = data.items
   return (
-    <Section>
-      <h3 className={styles.heading}>Latest observation report</h3>
-      <p className={styles.meta}>
-        {r.period}
-        {r.author ? `, by ${r.author}` : ''}. Written in Indonesian by MAGMA.
-      </p>
-      {r.photo && <img className={styles.photo} src={r.photo} alt={`Observation photo of ${name} from the MAGMA report`} width={640} height={480} loading="lazy" />}
-      {r.visual && (
-        <div>
-          <h4 className={styles.sub}>Visual</h4>
-          <p lang="id">{r.visual}</p>
-        </div>
-      )}
-      {r.seismic.length > 0 && (
-        <div>
-          <h4 className={styles.sub}>Seismic activity</h4>
-          <ul className={styles.list} lang="id">
-            {r.seismic.map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {r.weather && (
-        <div>
-          <h4 className={styles.sub}>Weather at the post</h4>
-          <p lang="id">{r.weather}</p>
-        </div>
-      )}
+    <>
+      <Section title="Latest observation">
+        <p>{reportDay(r.period)}, written in Indonesian by MAGMA</p>
+        {r.photo && <Photo src={r.photo} width={640} height={480} alt={`Observation photo of ${name}`} credit={r.author ? `Observer ${r.author}, MAGMA` : 'MAGMA'} />}
+        {r.visual && <Prose lang="id">{r.visual}</Prose>}
+      </Section>
       {r.advice && (
-        <div>
-          <h4 className={styles.sub}>Advice from MAGMA</h4>
-          <p className={styles.advice} lang="id">
-            {r.advice}
-          </p>
-        </div>
+        <Section title="Official advice">
+          <Prose lang="id">
+            <span style={{ whiteSpace: 'pre-line' }}>{r.advice.replace(/^\s*rekomendasi\s*:?\s*/i, '')}</span>
+          </Prose>
+        </Section>
       )}
-      {r.seismicChart && (
-        <img className={styles.chart} src={r.seismicChart} alt={`Daily earthquake count chart for ${name} from MAGMA`} loading="lazy" />
+      {(r.seismic.length > 0 || r.weather) && (
+        <More label="Quakes and weather at the post">
+          {r.seismic.map((s) => (
+            <Prose key={s} lang="id">
+              {s}
+            </Prose>
+          ))}
+          {r.weather && <Prose lang="id">{r.weather}</Prose>}
+          {r.seismicChart && <Photo src={r.seismicChart} width={640} height={400} alt={`Daily earthquake count at ${name}`} />}
+        </More>
       )}
-    </Section>
+    </>
   )
 }
 
 function VolcanoDetail({ id }: { id: string }) {
   const { data } = useVolcanoes()
   const v = data?.items.find((i) => i.code === id)
-  if (!v) return <Gone layer="volcanoes" loading={!data} />
-  const level = levelNames[v.level]
+  if (!v) return <Gone layer="volcanoes" loading={data ? false : undefined} />
+  const level = levels[v.level]
 
   return (
     <>
       <DetailHeader layer="volcanoes" title={v.name} subtitle={`${v.regency}, ${v.province}`} />
-      <Lead value={`Level ${level.roman}`} label={`${level.id}, meaning ${level.en.toLowerCase()} in English`} />
-      {v.erupting && <p style={{ color: 'var(--danger)', fontWeight: 600 }}>Recent eruption reported by MAGMA</p>}
+      <StaleNote layer="volcanoes" />
+      <Lead value={level.id} tone={`var(--lvl-${v.level})`} label={`Level ${v.level} of 4. ${level.means}`} />
+      {v.erupting && <Notice tone="danger">MAGMA reports a recent eruption.</Notice>}
+      <Actions>
+        <ActionButton
+          primary
+          onClick={() => {
+            camera.orbit([v.lon, v.lat], 11.4)
+            useStore.getState().setTilted(true)
+          }}
+        >
+          <Cube size={18} weight="bold" aria-hidden="true" />
+          See the mountain in 3D
+        </ActionButton>
+      </Actions>
       <Facts
         rows={[
-          ['Elevation', <span className="num">{formatNumber(v.elevationM)} m</span>],
-          ['Aviation notice', v.vona ? `VONA issued${v.notice ? `, ${v.notice}` : ''}` : 'None'],
+          ['Height', <span className="num">{formatNumber(v.elevationM)} m</span>],
+          ['For aircraft', v.vona ? 'Ash notice issued to airlines' : undefined],
           ['Location', <span className="num">{formatCoord(v.lat, v.lon)}</span>],
-          ['Code', v.code],
         ]}
       />
       <Report code={v.code} name={v.name} />
       <Section>
-        <ExternalLink href={`https://magma.esdm.go.id/v1/gunung-api/cctv/${v.code}`}>Volcano cameras on MAGMA</ExternalLink>
+        <ExternalLink href={`https://magma.esdm.go.id/v1/gunung-api/cctv/${v.code}`}>Crater cameras on MAGMA</ExternalLink>
         <ExternalLink href="https://magma.esdm.go.id/v1/gunung-api/tingkat-aktivitas">All alert levels on MAGMA</ExternalLink>
       </Section>
     </>

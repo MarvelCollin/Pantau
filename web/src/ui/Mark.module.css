@@ -1,0 +1,8 @@
+.mark {
+  flex: none;
+  display: block;
+}
+
+.mark[data-faded='true'] {
+  opacity: 0.5;
+}

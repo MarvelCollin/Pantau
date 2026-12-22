@@ -1,31 +1,25 @@
 import { useMemo } from 'react'
 import { useStore } from '../state/store'
-import { basemapPalettes, cssVar } from '../theme'
-import type { LayerId } from '../layers/registry'
+import { cssVar } from '../theme'
 
 export interface MarkerPalette {
-  color: (id: LayerId) => string
+  v: (name: string) => string
+  line: string
+  edge: string
+  text: string
   halo: string
-  ink: string
-  danger: string
-  warning: string
-  success: string
 }
 
 export function usePalette(): MarkerPalette {
   const theme = useStore((s) => s.theme)
   return useMemo(() => {
-    const cache = new Map<string, string>()
+    const dark = theme === 'dark'
     return {
-      color: (id: LayerId) => {
-        if (!cache.has(id)) cache.set(id, cssVar(`--c-${id}`))
-        return cache.get(id)!
-      },
-      halo: basemapPalettes[theme].halo,
-      ink: cssVar('--ink'),
-      danger: cssVar('--danger'),
-      warning: cssVar('--warning'),
-      success: cssVar('--success'),
+      v: cssVar,
+      line: dark ? '#0d1b20' : '#ffffff',
+      edge: dark ? 'rgba(232,241,239,0.55)' : 'rgba(16,38,43,0.75)',
+      text: cssVar('--ink'),
+      halo: dark ? 'rgba(13,27,32,0.9)' : 'rgba(255,255,255,0.92)',
     }
   }, [theme])
 }

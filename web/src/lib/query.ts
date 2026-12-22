@@ -18,12 +18,22 @@ export const queryClient = new QueryClient({
   },
 })
 
+const RESTORE_LIMIT_MS = 1200
+
 const idb = createStore('pantau', 'query-cache')
+
+function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([work.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))])
+}
 
 export const persister = createAsyncStoragePersister({
   storage: {
-    getItem: (key) => get<string>(key, idb).then((v) => v ?? null),
-    setItem: (key, value) => set(key, value, idb),
+    getItem: (key) => within(
+        get<string>(key, idb).then((v) => v ?? null),
+        RESTORE_LIMIT_MS,
+        null,
+      ),
+    setItem: (key, value) => set(key, value, idb).catch(() => undefined),
     removeItem: (key) => del(key, idb),
   },
   key: 'pantau-cache',
@@ -33,7 +43,7 @@ export const persister = createAsyncStoragePersister({
 export const persistOptions = {
   persister,
   maxAge: 7 * 24 * 60 * 60_000,
-  buster: 'v1',
+  buster: 'relief-1',
   dehydrateOptions: {
     shouldDehydrateQuery: (query: Query) => query.meta?.persist === true && query.state.status === 'success',
   },

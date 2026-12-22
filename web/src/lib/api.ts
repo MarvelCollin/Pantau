@@ -1,6 +1,9 @@
 export interface Envelope<T> {
   fetchedAt: number
   items: T
+  serverNow?: number
+  stale?: boolean
+  missing?: string[]
 }
 
 export class ApiError extends Error {

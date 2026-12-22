@@ -1,15 +1,16 @@
 import { useMemo } from 'react'
 import type { FeatureCollection } from 'geojson'
-import { formatAgo, formatCoord, formatNumber, formatWib } from '../lib/format'
-import { useLayerOn } from '../state/store'
-import { useMapLayer } from '../map/useMapLayer'
+import { formatAgo, formatCoord, formatNumber, niceName } from '../lib/format'
+import { distanceKm, type LonLat } from '../lib/geo'
+import { clockAt, zoneAt } from '../lib/time'
+import { dotLayers, labelPaint } from '../map/marks'
+import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
-import { cssVar } from '../theme'
+import { useLayerOn } from '../state/store'
+import { DetailHeader, ExternalLink, Facts, Gone, Lead, Notice, Section, StaleNote } from '../ui/Detail'
+import { Nearby } from '../ui/Nearby'
 import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
-import { distanceKm } from './trails'
-import { DetailHeader, ExternalLink, Facts, Gone, Lead, Section } from '../ui/Detail'
-import styles from './reports.module.css'
 
 export type AirCategory = 'good' | 'moderate' | 'unhealthy' | 'very_unhealthy' | 'hazardous'
 
@@ -25,18 +26,22 @@ export interface AirStation {
   lon: number
 }
 
-export const airCategories: Record<AirCategory, { en: string; id: string; color: string; advice: string }> = {
-  good: { en: 'Good', id: 'Baik', color: '--lvl-1', advice: 'Air is clean. Outdoor activity is fine for everyone.' },
-  moderate: { en: 'Moderate', id: 'Sedang', color: '--c-reports', advice: 'Air is acceptable. People sensitive to smoke may want to cut long outdoor exertion.' },
-  unhealthy: { en: 'Unhealthy', id: 'Tidak Sehat', color: '--lvl-2', advice: 'Cut long or heavy outdoor activity. Children, older people and people with asthma or heart disease should stay inside more.' },
-  very_unhealthy: { en: 'Very unhealthy', id: 'Sangat Tidak Sehat', color: '--lvl-4', advice: 'Avoid outdoor activity. Wear an N95 or KF94 mask if you must go out and keep windows closed.' },
-  hazardous: { en: 'Hazardous', id: 'Berbahaya', color: '--ink', advice: 'Stay indoors with windows shut and an air purifier if you have one. Follow local health office and BPBD advice.' },
+export const airCategories: Record<AirCategory, { en: string; color: string; advice: string }> = {
+  good: { en: 'Good', color: '--lvl-1', advice: 'The air is clean. Being outside is fine for everyone.' },
+  moderate: { en: 'Moderate', color: '--air-moderate', advice: 'Fine for most people. If smoke bothers you, keep hard exercise outside short.' },
+  unhealthy: { en: 'Unhealthy', color: '--lvl-3', advice: 'Cut long or hard activity outside. Children, older people and people with asthma or heart disease should stay in more.' },
+  very_unhealthy: { en: 'Very unhealthy', color: '--lvl-4', advice: 'Avoid being outside. Wear an N95 or KF94 mask if you must go out, and keep windows closed.' },
+  hazardous: { en: 'Hazardous', color: '--air-hazardous', advice: 'Stay indoors with the windows shut and follow the local health office.' },
 }
 
 export const ISPU_TOP = 500
 
 export function ispuLabel(ispu: number) {
   return ispu > ISPU_TOP ? `${ISPU_TOP}+` : String(ispu)
+}
+
+function byWorry(fine: number, bad: number) {
+  return ['case', ['>', ['get', 'ispu'], 100], bad, fine]
 }
 
 export function useAir(enabled = true) {
@@ -56,91 +61,59 @@ function AirLayer() {
         features: items.map((s) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
-          properties: {
-            id: s.id,
-            cat: s.category,
-            ispu: s.ispu,
-            label: ispuLabel(s.ispu),
-            title: `${s.city}, ISPU ${ispuLabel(s.ispu)} ${airCategories[s.category].en.toLowerCase()}`,
-          },
+          properties: { id: s.id, cat: s.category, ispu: s.ispu, label: ispuLabel(s.ispu), title: `${niceName(s.city)}, air ${airCategories[s.category].en.toLowerCase()}, ISPU ${ispuLabel(s.ispu)}` },
         })),
       },
     [items],
   )
 
-  const specs = useMemo(() => {
-    const color = ['match', ['get', 'cat'], ...Object.entries(airCategories).flatMap(([k, v]) => [k, cssVar(v.color)]), cssVar('--muted')]
+  const specs = useMemo<LayerSpec[]>(() => {
+    const color = ['match', ['get', 'cat'], ...Object.entries(airCategories).flatMap(([k, v]) => [k, palette.v(v.color)]), palette.v('--muted')]
     return [
-      {
-        id: 'air-dot',
-        type: 'circle' as const,
-        layout: { 'circle-sort-key': ['get', 'ispu'] },
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 6, 9, 13],
-          'circle-color': color,
-          'circle-opacity': 0.9,
-          'circle-stroke-color': cssVar('--ink'),
-          'circle-stroke-width': 2,
-        },
-      },
+      ...dotLayers({ id: 'air-dot', radius: ['interpolate', ['linear'], ['zoom'], 3, byWorry(2, 5), 6, byWorry(4, 8), 9, byWorry(9, 12)], color, opacity: ['interpolate', ['linear'], ['zoom'], 5, byWorry(0.75, 1), 7, 1], sortKey: ['get', 'ispu'] }, palette),
       {
         id: 'air-value',
-        type: 'symbol' as const,
-        minzoom: 6,
-        layout: {
-          'text-field': ['get', 'label'],
-          'text-font': ['Noto Sans Bold'],
-          'text-size': 11,
-          'text-offset': [0, 1.4],
-          'text-anchor': 'top',
-          'text-optional': true,
-        },
-        paint: { 'text-color': color, 'text-halo-color': palette.halo, 'text-halo-width': 1.5 },
-      },
+        type: 'symbol',
+        minzoom: 6.5,
+        layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-offset': [0, 1.1], 'text-anchor': 'top' },
+        paint: labelPaint(palette),
+      } as LayerSpec,
     ]
   }, [palette])
 
-  useMapLayer({
-    owner: 'air',
-    sourceId: 'air',
-    source: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-    layers: specs as never,
-    data,
-    visible: on,
-    interactive: ['air-dot'],
-  })
-
+  useMapLayer({ owner: 'air', sourceId: 'air', layers: specs, data, visible: on, interactive: ['air-dot'], belowLabels: 'dots' })
   const bad = items?.filter((s) => s.ispu > 100).length
-  useLayerStatus('air', on, query, { count: items?.length, note: bad ? `stations, ${bad} unhealthy or worse` : 'stations', staleAfterMs: 3 * 3600_000 })
+  useLayerStatus('air', on, query, { count: items?.length, note: bad ? `stations, ${bad} unhealthy` : 'stations, none unhealthy', staleAfterMs: 3 * 3600_000 })
   return null
 }
 
 function AirDetail({ id }: { id: string }) {
   const { data } = useAir()
   const s = data?.items.find((i) => i.id === id)
-  if (!s) return <Gone layer="air" loading={!data} />
+  if (!s) return <Gone layer="air" loading={data ? false : undefined} />
   const cat = airCategories[s.category]
-  const here: [number, number] = [s.lon, s.lat]
+  const here: LonLat = [s.lon, s.lat]
   const near = data!.items
     .filter((o) => o.id !== s.id)
     .map((o) => ({ o, km: distanceKm([o.lon, o.lat], here) }))
-    .sort((a, b) => a.km - b.km)[0]
+    .sort((a, b) => a.km - b.km)
+    .slice(0, 3)
 
   return (
     <>
-      <DetailHeader layer="air" title={s.city} subtitle={`${formatWib(s.time)}, ${formatAgo(s.time)}`} />
-      <Lead value={ispuLabel(s.ispu)} unit="ISPU" label={`${cat.en}, ${cat.id}`} />
-      <p className={styles.text}>{cat.advice}</p>
+      <DetailHeader layer="air" title={niceName(s.city)} subtitle={`Measured at ${clockAt(s.time, zoneAt(s.lon, s.lat))}, ${formatAgo(s.time)}`} />
+      <StaleNote layer="air" />
+      <Lead value={cat.en} tone={`var(${cat.color})`} label={`ISPU ${ispuLabel(s.ispu)}. ${cat.advice}`} />
+      {s.ispu > ISPU_TOP && <Notice>The station sent {formatNumber(s.ispu)}, above the top of the scale. The sensor may be wrong.</Notice>}
       <Facts
         rows={[
           ['Station', s.address],
-          ['Province', s.province],
-          ['Raw reading', s.ispu > ISPU_TOP ? `${formatNumber(s.ispu)}, past the top of the ISPU scale at ${ISPU_TOP}. Treat it as hazardous, the exact number may be a sensor or calculation artefact.` : undefined],
-          ['Nearest other station', near ? `${near.o.city}, ISPU ${ispuLabel(near.o.ispu)}, ${Math.round(near.km)} km away` : undefined],
-          ['Scale', '0 to 50 good, 51 to 100 moderate, 101 to 200 unhealthy, 201 to 300 very unhealthy, 301 to 500 hazardous'],
+          ['Province', niceName(s.province)],
+          ['The scale', 'ISPU is the official Indonesian index. Up to 50 is good, over 100 is unhealthy, over 300 is hazardous.'],
           ['Location', <span className="num">{formatCoord(s.lat, s.lon)}</span>],
         ]}
       />
+      <Nearby title="Nearest other stations" layer="air" items={near.map(({ o, km }) => ({ id: o.id, label: niceName(o.city), sub: `${airCategories[o.category].en}, ISPU ${ispuLabel(o.ispu)}, ${Math.round(km)} km away` }))} />
       <Section>
         <ExternalLink href="https://sipongi.gakkum.kehutanan.go.id/peta">Open the SiPongi+ map</ExternalLink>
       </Section>

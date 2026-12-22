@@ -1,31 +1,35 @@
 .track {
   position: relative;
   flex: none;
-  width: 34px;
-  height: 20px;
-  border-radius: 10px;
-  background: var(--raised);
-  border: 1.5px solid var(--line);
-  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  width: 42px;
+  height: 26px;
+  border-radius: 13px;
+  border: 2px solid var(--control);
+  background: transparent;
+  transition:
+    background-color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease);
 }
 
 .thumb {
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 13px;
-  height: 13px;
+  top: 4px;
+  left: 4px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: var(--line);
-  transition: transform var(--dur-med) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+  background: var(--control);
+  transition:
+    transform var(--med) var(--ease),
+    background-color var(--fast) var(--ease);
 }
 
 .track[data-on='true'] {
-  background: var(--strong);
-  border-color: var(--strong);
+  background: var(--brand);
+  border-color: var(--brand);
 }
 
 .track[data-on='true'] .thumb {
-  transform: translateX(14px);
-  background: var(--bg);
+  transform: translateX(16px) scale(1.25);
+  background: var(--on-brand);
 }

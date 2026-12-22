@@ -1,10 +1,13 @@
 export type ThemeName = 'light' | 'dark'
+export type ThemeChoice = ThemeName | 'system'
 
 export interface BasemapPalette {
-  land: string
+  space: string
   water: string
-  park: string
+  shelf: string
+  land: string
   built: string
+  building: string
   road: string
   roadCase: string
   boundary: string
@@ -12,37 +15,62 @@ export interface BasemapPalette {
   labelMuted: string
   halo: string
   waterLabel: string
-  shade: number
+  waterHalo: string
+  deepLabel: string
+  deepHalo: string
+  shadeDark: string
+  shadeLight: string
+  shadeStrength: number
+  sky: string
+  horizon: string
 }
 
 export const basemapPalettes: Record<ThemeName, BasemapPalette> = {
   light: {
-    land: '#eff5f0',
-    water: '#b4dce7',
-    park: '#dbeede',
-    built: '#e6ecea',
-    road: '#fafcfd',
-    roadCase: '#d0d9da',
-    boundary: '#769a9e',
-    label: '#2f474a',
-    labelMuted: '#5d7376',
-    halo: '#f1f8f9',
-    waterLabel: '#1f5d6c',
-    shade: 0.35,
+    space: '#dfe9ea',
+    water: '#8fb6c0',
+    shelf: '#bfdad8',
+    land: '#ced6bc',
+    built: '#dcdccb',
+    building: '#e9e6d9',
+    road: '#fbfaf3',
+    roadCase: '#a9ab92',
+    boundary: '#5f6c55',
+    label: '#1c302f',
+    labelMuted: '#46574f',
+    halo: 'rgba(240,243,229,0.88)',
+    waterLabel: '#1d4a58',
+    waterHalo: 'rgba(205,227,222,0.65)',
+    deepLabel: '#eef8f8',
+    deepHalo: 'rgba(22,62,78,0.6)',
+    shadeDark: '#2c443f',
+    shadeLight: '#fffdf2',
+    shadeStrength: 0.45,
+    sky: '#8fc0d6',
+    horizon: '#e8f3f2',
   },
   dark: {
-    land: '#171f1e',
-    water: '#031218',
-    park: '#1b241d',
-    built: '#1d2626',
-    road: '#293233',
-    roadCase: '#212829',
-    boundary: '#425a5d',
-    label: '#b0c2c4',
-    labelMuted: '#7f9496',
-    halo: '#0e1819',
-    waterLabel: '#6f9ea8',
-    shade: 0.12,
+    space: '#060f13',
+    water: '#0f2a32',
+    shelf: '#183a44',
+    land: '#29372f',
+    built: '#34423a',
+    building: '#3d4b42',
+    road: '#5d6a5d',
+    roadCase: '#1f2b26',
+    boundary: '#8fa08b',
+    label: '#e3ece4',
+    labelMuted: '#b3c2b6',
+    halo: 'rgba(16,28,26,0.85)',
+    waterLabel: '#9cc4cd',
+    waterHalo: 'rgba(8,24,30,0.7)',
+    deepLabel: '#9cc4cd',
+    deepHalo: 'rgba(8,24,30,0.7)',
+    shadeDark: '#02070a',
+    shadeLight: '#b9cfc6',
+    shadeStrength: 0.5,
+    sky: '#0a1a22',
+    horizon: '#17313a',
   },
 }
 

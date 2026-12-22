@@ -1,13 +1,13 @@
 import { useMemo } from 'react'
 import type { FeatureCollection } from 'geojson'
-import { formatAgo, formatCoord, formatWib } from '../lib/format'
-import { useLayerOn } from '../state/store'
-import { useMapLayer } from '../map/useMapLayer'
+import { formatAgo, formatCoord, niceName } from '../lib/format'
+import { dateAt, zoneAt } from '../lib/time'
+import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
+import { useLayerOn } from '../state/store'
+import { DetailHeader, ExternalLink, Facts, Gone, Lead, Photo, Prose, Section, StaleNote } from '../ui/Detail'
 import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
-import { DetailHeader, ExternalLink, Facts, Gone, Section } from '../ui/Detail'
-import styles from './reports.module.css'
 
 export interface Report {
   id: string
@@ -22,26 +22,32 @@ export interface Report {
   link: string
 }
 
-const typeNames: Record<string, string> = {
+export const reportNames: Record<string, string> = {
   flood: 'Flood',
-  fire: 'Forest or land fire',
+  fire: 'Fire',
   haze: 'Haze',
   volcano: 'Volcanic activity',
-  earthquake: 'Earthquake',
+  earthquake: 'Earthquake damage',
   wind: 'Strong wind',
 }
 
-const typeIcons: Record<string, string> = { flood: 'drop', haze: 'drop', fire: 'diamond', volcano: 'triangle', earthquake: 'diamond', wind: 'diamond' }
+const reportShapes: Record<string, string> = { flood: 'drop', haze: 'cloud', fire: 'flame', volcano: 'volcano', earthquake: 'quake', wind: 'wind' }
 
 export function useReports(enabled = true) {
   return useEnvelope<Report[]>({ key: 'reports', path: '/api/reports', enabled, staleMs: 5 * 60_000, pollMs: 5 * 60_000 })
+}
+
+function depthWord(cm: number): string {
+  if (cm <= 30) return 'Up to the ankle or shin'
+  if (cm <= 70) return 'Up to the knee'
+  if (cm <= 150) return 'Up to the waist or chest'
+  return 'Deeper than an adult can stand in'
 }
 
 function ReportsLayer() {
   const on = useLayerOn('reports')
   const query = useReports(on)
   const palette = usePalette()
-  const color = palette.color('reports')
   const items = query.data?.items
 
   const data = useMemo<FeatureCollection | undefined>(
@@ -51,58 +57,51 @@ function ReportsLayer() {
         features: items.map((r) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [r.lon, r.lat] },
-          properties: {
-            id: r.id,
-            icon: typeIcons[r.type] ?? 'drop',
-            title: `${typeNames[r.type] ?? r.type} report${r.city ? `, ${r.city}` : ''}`,
-          },
+          properties: { id: r.id, icon: `${reportShapes[r.type] ?? 'drop'}-report`, at: r.time, title: `${reportNames[r.type] ?? r.type}${r.city ? `, ${niceName(r.city)}` : ''}` },
         })),
       },
     [items],
   )
 
-  const specs = useMemo(
+  const specs = useMemo<LayerSpec[]>(
     () => [
       {
         id: 'reports-icon',
-        type: 'symbol' as const,
-        layout: { 'icon-image': ['get', 'icon'], 'icon-size': 0.45, 'icon-allow-overlap': true },
-        paint: { 'icon-color': color, 'icon-halo-color': palette.halo, 'icon-halo-width': 1.5 },
-      },
+        type: 'symbol',
+        layout: {
+          'icon-image': ['get', 'icon'],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 3, 0.55, 8, 0.85, 12, 1.05],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'symbol-sort-key': ['get', 'at'],
+        },
+      } as LayerSpec,
     ],
-    [color, palette.halo],
+    [palette],
   )
 
-  useMapLayer({
-    owner: 'reports',
-    sourceId: 'reports',
-    source: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-    layers: specs as never,
-    data,
-    visible: on,
-    interactive: ['reports-icon'],
-  })
-
-  useLayerStatus('reports', on, query, { count: items?.length, note: 'in 3 days', staleAfterMs: 15 * 60_000 })
+  useMapLayer({ owner: 'reports', sourceId: 'reports', layers: specs, data, visible: on, interactive: ['reports-icon'] })
+  useLayerStatus('reports', on, query, { count: items?.length, note: 'in 3 days', staleAfterMs: 20 * 60_000 })
   return null
 }
 
 function ReportDetail({ id }: { id: string }) {
   const { data } = useReports()
   const r = data?.items.find((i) => i.id === id)
-  if (!r) return <Gone layer="reports" loading={!data} />
+  if (!r) return <Gone layer="reports" loading={data ? false : undefined} />
+  const name = reportNames[r.type] ?? r.type
 
   return (
     <>
-      <DetailHeader layer="reports" title={typeNames[r.type] ?? r.type} subtitle={`${formatWib(r.time)}, ${formatAgo(r.time)}`} />
-      {r.image && <img className={styles.photo} src={r.image} alt={`Photo sent with the ${typeNames[r.type] ?? r.type} report`} width={640} height={480} loading="lazy" />}
-      {r.text && <p className={styles.text}>{r.text}</p>}
+      <DetailHeader layer="reports" title={r.city ? `${name} in ${niceName(r.city)}` : name} subtitle={`${formatAgo(r.time)}, ${dateAt(r.time, zoneAt(r.lon, r.lat))}`} />
+      <StaleNote layer="reports" />
+      {r.floodDepthCm !== undefined && r.floodDepthCm > 0 && <Lead value={r.floodDepthCm} unit="cm deep" label={depthWord(r.floodDepthCm)} />}
+      {r.text && <Prose lang="id">{r.text}</Prose>}
+      {r.image && <Photo src={r.image} width={640} height={480} alt={`Photo sent with this ${name.toLowerCase()} report`} />}
       <Facts
         rows={[
-          ['Flood depth', r.floodDepthCm !== undefined ? <span className="num">{r.floodDepthCm} cm</span> : undefined],
-          ['Area', r.city],
+          ['Sent through', 'PetaBencana, by a member of the public'],
           ['Location', <span className="num">{formatCoord(r.lat, r.lon)}</span>],
-          ['Sent through', 'PetaBencana, checked by its team'],
         ]}
       />
       <Section>

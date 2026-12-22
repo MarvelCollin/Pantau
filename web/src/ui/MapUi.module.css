@@ -1,0 +1,203 @@
+.area {
+  position: absolute;
+  z-index: var(--z-map-ui);
+  inset: var(--open-top, 0) env(safe-area-inset-right, 0px) 0 var(--open-left, 0);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.north {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 var(--s3);
+}
+
+:root[data-shell='side'] .north {
+  padding-top: var(--s3);
+}
+
+.chip {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 44px;
+  border-radius: 22px;
+  background: var(--panel);
+  box-shadow: var(--float);
+  font-weight: 600;
+}
+
+.chipMain {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 44px;
+  padding: 0 var(--s4) 0 14px;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+}
+
+.chipMain > svg {
+  flex: none;
+}
+
+button.chipMain {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.chipEnd {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: calc(var(--s2) * -1);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+
+button.chipMain + .chipEnd {
+  margin-left: 0;
+}
+
+.chipEnd:hover {
+  background: var(--panel-sunk);
+}
+
+.chipText {
+  min-height: 44px;
+  padding: 0 var(--s4) 0 0;
+  border: 0;
+  background: none;
+  color: var(--action);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.message {
+  padding: 10px var(--s4);
+  line-height: 1.35;
+}
+
+.south {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  align-items: end;
+  gap: var(--s3);
+  padding: var(--s3);
+  transform: translateY(calc(var(--open-bottom, 0px) * -1));
+  transition: transform var(--med) var(--ease);
+}
+
+.corner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.credit {
+  pointer-events: auto;
+  position: relative;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  color: var(--ink);
+  font-size: 0.75rem;
+}
+
+.credit::after {
+  content: '';
+  position: absolute;
+  inset: -10px -6px;
+}
+
+.credit:hover {
+  text-decoration: underline;
+}
+
+.time {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.buttons {
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.buttons button {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--panel);
+  box-shadow: var(--float);
+  transition: background-color var(--fast) var(--ease);
+}
+
+.buttons button:hover {
+  background: var(--panel-sunk);
+}
+
+.buttons button[aria-pressed='true'] {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.buttons button[data-busy='true'] svg {
+  animation: pulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.25;
+  }
+}
+
+:root[data-shell='side'] .buttons button {
+  width: 44px;
+  height: 44px;
+}
+
+:root[data-shell='sheet'] .south {
+  grid-template-columns: 1fr auto;
+}
+
+:root[data-shell='sheet'] .time {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+:root[data-shell='sheet'] .time:empty {
+  display: none;
+}
+
+@media (max-height: 520px) {
+  .south {
+    padding: var(--s2);
+  }
+
+  .buttons {
+    display: grid;
+    grid-template-columns: repeat(2, 44px);
+    direction: rtl;
+  }
+}

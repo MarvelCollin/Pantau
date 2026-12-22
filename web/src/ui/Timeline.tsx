@@ -1,0 +1,135 @@
+import { useEffect, type CSSProperties } from 'react'
+import { CaretLeft, CaretRight, ClockCounterClockwise, Pause, Play } from '@phosphor-icons/react'
+import { bareClock, dateAt, zoneAt } from '../lib/time'
+import { REDUCED_MOTION, useMedia } from '../lib/useMedia'
+import { useStore } from '../state/store'
+import { advance, offsetLabel, positionOf, timeOf, useTimeline, type TrackId } from '../time/timeline'
+import styles from './Timeline.module.css'
+
+const EMIT_MS = 50
+const HOLD_MS = 1400
+
+function usePlayback() {
+  const playing = useTimeline((s) => s.playing)
+  const active = useTimeline((s) => s.active)
+
+  useEffect(() => {
+    if (!playing || !active) return
+    const first = useTimeline.getState()
+    const track = first.tracks[active]
+    if (!track) return
+    const end = track.times.length - 1
+    let at = positionOf(track, first.positions[active])
+    if (at >= end - 0.01) at = 0
+    first.seek(active, at)
+    let last = performance.now()
+    let emitted = 0
+    let heldSince = 0
+    let frame = 0
+    const run = (now: number) => {
+      frame = requestAnimationFrame(run)
+      const seconds = Math.min(0.1, (now - last) / 1000)
+      last = now
+      const state = useTimeline.getState()
+      const live = state.tracks[active]
+      if (!live || document.visibilityState !== 'visible') return
+      if (at >= live.times.length - 1) {
+        heldSince ||= now
+        if (now - heldSince < HOLD_MS) return
+        heldSince = 0
+        at = 0
+      } else at = advance(live, at, seconds)
+      if (now - emitted < EMIT_MS) return
+      const shown = live.smooth ? at : Math.floor(at)
+      if (state.positions[active] !== shown) state.seek(active, shown)
+      emitted = now
+    }
+    frame = requestAnimationFrame(run)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, active])
+}
+
+export function Timeline() {
+  usePlayback()
+  const { tracks, positions, active, playing, play, pause, seek, choose } = useTimeline()
+  const center = useStore((s) => s.view?.center)
+  const reduced = useMedia(REDUCED_MOTION)
+  const track = active ? tracks[active] : undefined
+  if (!active || !track || track.times.length < 2) return null
+
+  const zone = center ? zoneAt(center[0], center[1]) : 'WIB'
+  const position = positionOf(track, positions[active])
+  const time = timeOf(track, position)
+  const offset = (time - Date.now()) / 60_000
+  const resting = positions[active] === undefined
+  const end = track.times.length - 1
+  const others = (Object.keys(tracks) as TrackId[]).length > 1
+  const move = (to: number) => {
+    pause()
+    seek(active, Math.max(0, Math.min(end, to)))
+  }
+  const label = track.smooth ? offsetLabel(offset) : resting || position >= end ? 'latest radar' : offsetLabel(offset)
+
+  return (
+    <div className={styles.bar} role="group" aria-label={`${track.label}, choose the time`}>
+      {others && (
+        <div className={styles.tabs}>
+          {(Object.entries(tracks) as [TrackId, typeof track][]).map(([id, t]) => (
+            <button key={id} type="button" aria-pressed={id === active} onClick={() => choose(id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className={styles.row}>
+        {reduced ? (
+          <>
+            <button type="button" className={styles.button} onClick={() => move(Math.round(position) - 1)} aria-label="Earlier">
+              <CaretLeft size={20} weight="bold" aria-hidden="true" />
+            </button>
+            <button type="button" className={styles.button} onClick={() => move(Math.round(position) + 1)} aria-label="Later">
+              <CaretRight size={20} weight="bold" aria-hidden="true" />
+            </button>
+          </>
+        ) : (
+          <button type="button" className={styles.button} data-main onClick={() => (playing ? pause() : play(active))} aria-label={playing ? 'Pause' : `Play ${track.label.toLowerCase()}`}>
+            {playing ? <Pause size={20} weight="fill" aria-hidden="true" /> : <Play size={20} weight="fill" aria-hidden="true" />}
+          </button>
+        )}
+        <div className={styles.middle}>
+          <p className={styles.when}>
+            <strong className="num">
+              {bareClock(time, zone)} {zone}
+            </strong>
+            <span>{label}</span>
+          </p>
+          <input
+            type="range"
+            min={0}
+            max={end}
+            step={track.smooth ? 0.25 : 1}
+            value={position}
+            onChange={(e) => move(Number(e.target.value))}
+            aria-label={`${track.label} time`}
+            aria-valuetext={`${dateAt(time, zone)}, ${label}`}
+            style={{ '--share': `${(position / end) * 100}%` } as CSSProperties}
+          />
+        </div>
+        {!resting && (
+          <button
+            type="button"
+            className={styles.button}
+            onClick={() => {
+              pause()
+              seek(active, undefined)
+            }}
+            aria-label={track.smooth ? 'Back to now' : 'Back to the latest radar'}
+          >
+            <ClockCounterClockwise size={20} weight="bold" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      <p className={styles.credit}>{track.credit}</p>
+    </div>
+  )
+}

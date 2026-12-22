@@ -11,9 +11,3 @@
   background: var(--map-water);
 }
 
-.placeholder {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: var(--map-water);
-}

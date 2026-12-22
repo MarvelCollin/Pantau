@@ -1,93 +1,83 @@
 import type { Map as MapLibre } from 'maplibre-gl'
+import { cssVar } from '../theme'
+import { shapes, type Shape } from './shapes'
 
-const SIZE = 64
+const RATIO = 3
+const BOX = 30
+const RING = 52
 
-type Draw = (ctx: CanvasRenderingContext2D) => void
+type Tone = string
 
-const shapes: Record<string, Draw> = {
-  plane: (ctx) => {
-    ctx.beginPath()
-    ctx.moveTo(32, 4)
-    ctx.lineTo(36, 22)
-    ctx.lineTo(58, 36)
-    ctx.lineTo(58, 41)
-    ctx.lineTo(36, 34)
-    ctx.lineTo(35, 50)
-    ctx.lineTo(43, 56)
-    ctx.lineTo(43, 60)
-    ctx.lineTo(32, 57)
-    ctx.lineTo(21, 60)
-    ctx.lineTo(21, 56)
-    ctx.lineTo(29, 50)
-    ctx.lineTo(28, 34)
-    ctx.lineTo(6, 41)
-    ctx.lineTo(6, 36)
-    ctx.lineTo(28, 22)
-    ctx.closePath()
-    ctx.fill()
-  },
-  ship: (ctx) => {
-    ctx.beginPath()
-    ctx.moveTo(32, 6)
-    ctx.lineTo(48, 52)
-    ctx.lineTo(32, 44)
-    ctx.lineTo(16, 52)
-    ctx.closePath()
-    ctx.fill()
-  },
-  triangle: (ctx) => {
-    ctx.beginPath()
-    ctx.moveTo(32, 8)
-    ctx.lineTo(58, 54)
-    ctx.lineTo(6, 54)
-    ctx.closePath()
-    ctx.fill()
-  },
-  square: (ctx) => {
-    ctx.fillRect(12, 16, 40, 32)
-    ctx.clearRect(18, 22, 28, 20)
-    ctx.fillRect(24, 27, 16, 10)
-  },
-  diamond: (ctx) => {
-    ctx.beginPath()
-    ctx.moveTo(32, 8)
-    ctx.lineTo(56, 32)
-    ctx.lineTo(32, 56)
-    ctx.lineTo(8, 32)
-    ctx.closePath()
-    ctx.fill()
-  },
-  arrow: (ctx) => {
-    ctx.beginPath()
-    ctx.moveTo(32, 4)
-    ctx.lineTo(50, 26)
-    ctx.lineTo(37, 26)
-    ctx.lineTo(37, 60)
-    ctx.lineTo(27, 60)
-    ctx.lineTo(27, 26)
-    ctx.lineTo(14, 26)
-    ctx.closePath()
-    ctx.fill()
-  },
-  drop: (ctx) => {
-    ctx.beginPath()
-    ctx.moveTo(32, 6)
-    ctx.bezierCurveTo(32, 6, 52, 30, 52, 40)
-    ctx.arc(32, 40, 20, 0, Math.PI)
-    ctx.bezierCurveTo(12, 30, 32, 6, 32, 6)
-    ctx.fill()
-  },
+const tones: [Shape[], Record<string, Tone>][] = [
+  [['jet', 'heavy', 'prop', 'light', 'heli', 'dot'], { air: '--c-flights', ground: '--muted', military: '--c-volcanoes', emergency: '--danger' }],
+  [['ship', 'dot'], { ship: '--c-ships' }],
+  [['satellite'], { satellite: '--c-satellites' }],
+  [['volcano'], { l1: '--lvl-1', l2: '--lvl-2', l3: '--lvl-3', l4: '--lvl-4', old: '--muted' }],
+  [['camera'], { on: '--c-cameras', off: '--muted' }],
+  [['drop', 'cloud', 'flame', 'wind', 'volcano', 'quake'], { report: '--c-reports' }],
+  [['flag', 'check', 'drop'], { crew: '--c-firecrews' }],
+  [['arrow'], { smoke: '--c-smoke' }],
+  [['airport'], { route: '--ink' }],
+  [['pin'], { pin: '--action' }],
+]
+
+function canvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const el = document.createElement('canvas')
+  el.width = size * RATIO
+  el.height = size * RATIO
+  const ctx = el.getContext('2d', { willReadFrequently: true })!
+  ctx.scale(RATIO, RATIO)
+  ctx.lineJoin = 'round'
+  return [el, ctx]
+}
+
+function marker(shape: Shape, fill: string, line: string, edge: string): ImageData {
+  const [el, ctx] = canvas(BOX)
+  ctx.translate((BOX - 24) / 2, (BOX - 24) / 2)
+  const path = new Path2D(shapes[shape])
+  ctx.strokeStyle = edge
+  ctx.lineWidth = 5
+  ctx.stroke(path)
+  ctx.strokeStyle = line
+  ctx.lineWidth = 3
+  ctx.stroke(path)
+  ctx.fillStyle = fill
+  ctx.fill(path, 'evenodd')
+  return ctx.getImageData(0, 0, el.width, el.height)
+}
+
+function shadow(shape: Shape): ImageData {
+  const [el, ctx] = canvas(BOX)
+  ctx.translate((BOX - 24) / 2, (BOX - 24) / 2)
+  ctx.filter = 'blur(2px)'
+  ctx.fillStyle = 'rgba(4,14,18,0.8)'
+  ctx.fill(new Path2D(shapes[shape]), 'evenodd')
+  return ctx.getImageData(0, 0, el.width, el.height)
+}
+
+function ring(ink: string, line: string): ImageData {
+  const [el, ctx] = canvas(RING)
+  ctx.beginPath()
+  ctx.arc(RING / 2, RING / 2, 21, 0, Math.PI * 2)
+  ctx.strokeStyle = line
+  ctx.lineWidth = 6
+  ctx.stroke()
+  ctx.strokeStyle = ink
+  ctx.lineWidth = 2.6
+  ctx.stroke()
+  return ctx.getImageData(0, 0, el.width, el.height)
 }
 
 export function registerIcons(map: MapLibre) {
-  for (const [name, draw] of Object.entries(shapes)) {
-    if (map.hasImage(name)) continue
-    const canvas = document.createElement('canvas')
-    canvas.width = SIZE
-    canvas.height = SIZE
-    const ctx = canvas.getContext('2d')!
-    ctx.fillStyle = '#fff'
-    draw(ctx)
-    map.addImage(name, ctx.getImageData(0, 0, SIZE, SIZE), { sdf: true, pixelRatio: 2 })
+  const dark = document.documentElement.dataset.theme === 'dark'
+  const line = dark ? '#0d1b20' : '#ffffff'
+  const edge = dark ? 'rgba(232,241,239,0.55)' : 'rgba(16,38,43,0.75)'
+  const put = (name: string, image: ImageData) => {
+    if (map.hasImage(name)) map.updateImage(name, image)
+    else map.addImage(name, image, { pixelRatio: RATIO })
   }
+  for (const [names, palette] of tones)
+    for (const shape of names) for (const [tone, variable] of Object.entries(palette)) put(`${shape}-${tone}`, marker(shape, cssVar(variable), line, edge))
+  for (const shape of ['jet', 'heavy', 'prop', 'light', 'heli', 'dot'] as const) put(`${shape}-shadow`, shadow(shape))
+  put('ring', ring(cssVar('--ink'), dark ? 'rgba(13,27,32,0.8)' : 'rgba(255,255,255,0.9)'))
 }

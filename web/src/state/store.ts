@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import { defaultLayers, layerIds, type LayerId } from '../layers/registry'
-import type { ThemeName } from '../theme'
+import type { ThemeChoice, ThemeName } from '../theme'
 
-export type LayerState = 'idle' | 'loading' | 'ready' | 'stale' | 'error' | 'needs_key' | 'zoom_in'
+export type LayerState = 'idle' | 'loading' | 'ready' | 'stale' | 'error' | 'needs_key'
 
 export interface LayerStatus {
   state: LayerState
@@ -11,10 +11,17 @@ export interface LayerStatus {
   note?: string
 }
 
-export type Selection =
-  | { kind: 'item'; layer: LayerId; id: string }
-  | { kind: 'point'; lat: number; lon: number }
-  | null
+export interface ItemSelection {
+  kind: 'item'
+  layer: LayerId
+  id: string
+}
+
+export type Selection = ItemSelection | { kind: 'point'; lat: number; lon: number } | null
+
+export interface Pick extends ItemSelection {
+  title: string
+}
 
 export interface ViewState {
   center: [number, number]
@@ -27,23 +34,53 @@ export interface AirportFilter {
   label: string
 }
 
+export type Route = 'home' | 'layers' | 'about'
+export type Detent = 'peek' | 'half' | 'full'
+export type Follow = 'off' | 'on' | 'paused'
+
+export interface Arrival {
+  key: string
+  zoom?: number
+}
+
 interface Store {
-  airportFilter: AirportFilter | null
-  followFlight: boolean
-  setFollowFlight: (follow: boolean) => void
-  setAirportFilter: (filter: AirportFilter | null) => void
   theme: ThemeName
+  themeChoice: ThemeChoice
   enabled: LayerId[]
   selection: Selection
+  arrival: Arrival | null
+  picks: Pick[]
+  route: Route
+  detent: Detent
+  searching: boolean
+  follow: Follow
+  tilted: boolean
+  bearing: number
+  airportFilter: AirportFilter | null
   status: Partial<Record<LayerId, LayerStatus>>
   view: ViewState | null
-  flyTo: { lon: number; lat: number; zoom?: number; at: number } | null
-  setTheme: (theme: ThemeName) => void
+  setTheme: (choice: ThemeChoice) => void
+  setLayers: (ids: LayerId[]) => void
   toggleLayer: (id: LayerId) => void
-  select: (selection: Selection) => void
+  select: (selection: Selection, zoom?: number) => void
+  offer: (picks: Pick[]) => void
+  arrived: (key: string) => Arrival | null
+  open: (route: Route) => void
+  setDetent: (detent: Detent) => void
+  setSearching: (on: boolean, asPage?: boolean) => void
+  setFollow: (follow: Follow) => void
+  setTilted: (on: boolean) => void
+  setAirportFilter: (filter: AirportFilter | null) => void
   setStatus: (id: LayerId, status: LayerStatus) => void
   setView: (view: ViewState) => void
-  requestFly: (lon: number, lat: number, zoom?: number) => void
+}
+
+const THEME_KEY = 'pantau-theme'
+const darkQuery = matchMedia('(prefers-color-scheme: dark)')
+
+export function selectionKey(selection: Selection): string {
+  if (!selection) return ''
+  return selection.kind === 'item' ? `${selection.layer}:${selection.id}` : `point:${selection.lat.toFixed(3)},${selection.lon.toFixed(3)}`
 }
 
 function readLayers(): LayerId[] {
@@ -59,98 +96,210 @@ function readSelection(): Selection {
   const id = rest.join(':')
   if (layer === 'point') {
     const [lat, lon] = id.split(',').map(Number)
-    return Number.isFinite(lat) && Number.isFinite(lon) ? { kind: 'point', lat, lon } : null
+    const valid = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180
+    return valid ? { kind: 'point', lat, lon } : null
   }
   if (!(layerIds as string[]).includes(layer) || !id) return null
   return { kind: 'item', layer: layer as LayerId, id }
 }
 
-function readTheme(): ThemeName {
-  const saved = localStorage.getItem('pantau-theme')
-  if (saved === 'light' || saved === 'dark') return saved
-  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+function readChoice(): ThemeChoice {
+  try {
+    const saved = localStorage.getItem(THEME_KEY)
+    return saved === 'light' || saved === 'dark' ? saved : 'system'
+  } catch {
+    return 'system'
+  }
+}
+
+function resolveTheme(choice: ThemeChoice): ThemeName {
+  if (choice !== 'system') return choice
+  return darkQuery.matches ? 'dark' : 'light'
 }
 
 function applyTheme(theme: ThemeName) {
   document.documentElement.dataset.theme = theme
 }
 
-const initialTheme = readTheme()
-applyTheme(initialTheme)
-
 function buildUrl(enabled: LayerId[], selection: Selection): string {
   const params = new URLSearchParams(location.search)
   params.set('layers', enabled.join(','))
-  if (!selection) params.delete('focus')
-  else if (selection.kind === 'point') params.set('focus', `point:${selection.lat.toFixed(3)},${selection.lon.toFixed(3)}`)
-  else params.set('focus', `${selection.layer}:${selection.id}`)
+  if (selection) params.set('focus', selectionKey(selection))
+  else params.delete('focus')
   const query = params.toString().replaceAll('%2C', ',').replaceAll('%3A', ':')
   return `${location.pathname}?${query}${location.hash}`
 }
 
-function writeUrl(enabled: LayerId[], selection: Selection) {
-  history.replaceState(history.state, '', buildUrl(enabled, selection))
+type Page = 'base' | 'panel' | 'detail'
+
+interface Entry {
+  pantau: Page
+  depth: number
 }
 
-function viewHash(view: ViewState | null): string {
-  if (!view) return location.hash
-  return `#view=${view.zoom.toFixed(2)}/${view.center[1].toFixed(4)}/${view.center[0].toFixed(4)}`
+function entry(): Entry {
+  const state = history.state as Partial<Entry> | null
+  return { pantau: state?.pantau ?? 'base', depth: state?.depth ?? 0 }
 }
+
+function writeUrl(enabled: LayerId[], selection: Selection) {
+  history.replaceState(entry(), '', buildUrl(enabled, selection))
+}
+
+function step(page: Page, url: string) {
+  history.pushState({ pantau: page, depth: entry().depth + 1 } satisfies Entry, '', url)
+}
+
+function swap(page: Page, url: string) {
+  history.replaceState({ pantau: page, depth: entry().depth } satisfies Entry, '', url)
+}
+
+function toBase(url: string) {
+  const { depth } = entry()
+  history.replaceState(entry(), '', url)
+  if (depth > 0) history.go(-depth)
+}
+
+function withLayerOf(enabled: LayerId[], selection: Selection): LayerId[] {
+  if (selection?.kind !== 'item' || enabled.includes(selection.layer)) return enabled
+  return [...enabled, selection.layer]
+}
+
+const firstChoice = readChoice()
+const firstSelection = readSelection()
+const firstLayers = withLayerOf(readLayers(), firstSelection)
+applyTheme(resolveTheme(firstChoice))
 
 export const useStore = create<Store>((set, get) => ({
-  theme: initialTheme,
-  enabled: readLayers(),
-  selection: readSelection(),
+  theme: resolveTheme(firstChoice),
+  themeChoice: firstChoice,
+  enabled: firstLayers,
+  selection: firstSelection,
+  arrival: firstSelection ? { key: selectionKey(firstSelection), zoom: location.hash.includes('view=') ? undefined : -1 } : null,
+  picks: [],
+  route: 'home',
+  detent: firstSelection ? 'half' : 'peek',
+  searching: false,
+  follow: 'off',
+  tilted: false,
+  bearing: 0,
+  airportFilter: null,
   status: {},
   view: null,
-  flyTo: null,
-  airportFilter: null,
-  followFlight: false,
-  setFollowFlight: (followFlight) => set({ followFlight }),
-  setAirportFilter: (airportFilter) => set({ airportFilter }),
-  setTheme: (theme) => {
-    localStorage.setItem('pantau-theme', theme)
+  setTheme: (choice) => {
+    try {
+      if (choice === 'system') localStorage.removeItem(THEME_KEY)
+      else localStorage.setItem(THEME_KEY, choice)
+    } catch {
+      set({ themeChoice: choice })
+    }
+    const theme = resolveTheme(choice)
     applyTheme(theme)
-    set({ theme })
+    set({ theme, themeChoice: choice })
+  },
+  setLayers: (enabled) => {
+    const { selection } = get()
+    const keep = selection?.kind === 'item' && !enabled.includes(selection.layer) ? null : selection
+    set({ enabled, selection: keep, picks: [], ...(keep === selection ? {} : { follow: 'off' }) })
+    writeUrl(enabled, keep)
   },
   toggleLayer: (id) => {
-    const { enabled, selection } = get()
-    const next = enabled.includes(id) ? enabled.filter((l) => l !== id) : [...enabled, id]
-    const keepSelection = selection?.kind === 'item' && !next.includes(selection.layer) ? null : selection
-    set({ enabled: next, selection: keepSelection })
-    writeUrl(next, keepSelection)
+    const { enabled, setLayers } = get()
+    setLayers(enabled.includes(id) ? enabled.filter((l) => l !== id) : [...enabled, id])
   },
-  select: (selection) => {
-    const prev = get().selection
-    set({ selection, followFlight: false })
-    const url = buildUrl(get().enabled, selection)
-    if (!prev && selection) history.pushState({ pantau: 'detail' }, '', url)
-    else if (prev && !selection && history.state?.pantau === 'detail') history.back()
-    else history.replaceState(history.state, '', url)
+  select: (selection, zoom) => {
+    const { selection: previous, enabled: before, detent } = get()
+    const enabled = withLayerOf(before, selection)
+    const key = selectionKey(selection)
+    set({
+      selection,
+      enabled,
+      picks: [],
+      searching: false,
+      follow: 'off',
+      arrival: selection ? { key, zoom } : null,
+      detent: selection ? 'half' : detent === 'full' ? 'half' : previous ? 'peek' : detent,
+    })
+    const url = buildUrl(enabled, selection)
+    const page = entry().pantau
+    if (!selection) {
+      if (previous) toBase(url)
+      else writeUrl(enabled, null)
+    } else if (page === 'panel') swap('detail', url)
+    else if (page === 'base' || selectionKey(previous) !== key) step('detail', url)
+    else swap('detail', url)
   },
+  offer: (picks) => {
+    if (get().selection) get().select(null)
+    set({ picks, detent: 'half', searching: false })
+  },
+  arrived: (key) => {
+    const { arrival } = get()
+    if (!arrival || arrival.key !== key) return null
+    set({ arrival: null })
+    return arrival
+  },
+  open: (route) => {
+    const url = buildUrl(get().enabled, null)
+    set({ route, selection: null, arrival: null, follow: 'off', picks: [], searching: false, detent: route === 'home' ? 'half' : 'full' })
+    if (route === 'home') toBase(url)
+    else if (entry().pantau === 'base') step('panel', url)
+    else swap('panel', url)
+  },
+  setDetent: (detent) => set({ detent }),
+  setSearching: (searching, asPage) => {
+    if (get().searching === searching) return
+    set({ searching })
+    if (!asPage) return
+    if (searching) step('panel', buildUrl(get().enabled, get().selection))
+    else if (entry().pantau === 'panel') history.back()
+  },
+  setFollow: (follow) => set(follow === 'on' ? { follow, detent: 'peek' } : { follow }),
+  setTilted: (tilted) => set({ tilted }),
+  setAirportFilter: (airportFilter) => set({ airportFilter }),
   setStatus: (id, status) => {
     const current = get().status[id]
-    if (
-      current &&
-      current.state === status.state &&
-      current.count === status.count &&
-      current.fetchedAt === status.fetchedAt &&
-      current.note === status.note
-    )
-      return
-    set({ status: { ...get().status, [id]: status } })
+    const same =
+      current && current.state === status.state && current.count === status.count && current.fetchedAt === status.fetchedAt && current.note === status.note
+    if (!same) set({ status: { ...get().status, [id]: status } })
   },
   setView: (view) => set({ view }),
-  requestFly: (lon, lat, zoom) => set({ flyTo: { lon, lat, zoom, at: Date.now() } }),
 }))
 
 export function useLayerOn(id: LayerId): boolean {
   return useStore((s) => s.enabled.includes(id))
 }
 
+export function useSelectedId(layer: LayerId): string | null {
+  return useStore((s) => (s.selection?.kind === 'item' && s.selection.layer === layer ? s.selection.id : null))
+}
+
+darkQuery.addEventListener('change', () => {
+  const { themeChoice, setTheme } = useStore.getState()
+  if (themeChoice === 'system') setTheme('system')
+})
+
 window.addEventListener('popstate', () => {
+  const state = useStore.getState()
   const selection = readSelection()
-  useStore.setState({ selection, followFlight: false })
-  const view = useStore.getState().view
-  if (view) history.replaceState(history.state, '', `${location.pathname}${location.search}${viewHash(view)}`)
+  const { pantau } = entry()
+  const enabled = withLayerOf(state.enabled, selection)
+  const moved = selectionKey(selection) !== selectionKey(state.selection)
+  useStore.setState({
+    enabled,
+    searching: false,
+    ...(pantau === 'base' ? { route: 'home' as const } : {}),
+    ...(moved
+      ? {
+          selection,
+          picks: [],
+          follow: 'off' as const,
+          arrival: selection ? { key: selectionKey(selection), zoom: -1 } : null,
+          detent: selection ? ('half' as const) : ('peek' as const),
+        }
+      : {}),
+  })
+  const { view } = state
+  const hash = view ? `#view=${view.zoom.toFixed(2)}/${view.center[1].toFixed(4)}/${view.center[0].toFixed(4)}` : location.hash
+  history.replaceState(entry(), '', `${buildUrl(enabled, selection).split('#')[0]}${hash}`)
 })

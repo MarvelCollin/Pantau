@@ -1,13 +1,15 @@
 import { useEffect } from 'react'
 import { ApiError } from '../lib/api'
+import { useNow } from '../lib/useNow'
 import { useStore, type LayerState } from '../state/store'
 import type { LayerId } from './registry'
+
+const ERROR_GRACE_MS = 10 * 60_000
 
 interface Options {
   count?: number
   note?: string
   staleAfterMs: number
-  override?: LayerState
 }
 
 export interface StatusSource {
@@ -16,30 +18,20 @@ export interface StatusSource {
   error: unknown
 }
 
-export function useLayerStatus(id: LayerId, on: boolean, query: StatusSource, options: Options) {
+export function useLayerStatus(id: LayerId, on: boolean, query: StatusSource, { count, note, staleAfterMs }: Options) {
   const setStatus = useStore((s) => s.setStatus)
+  const now = useNow(30_000)
   const fetchedAt = query.data?.fetchedAt
-  const { count, note, staleAfterMs, override } = options
-  const errorCode = query.error instanceof ApiError ? query.error.code : undefined
+  const code = query.error instanceof ApiError ? query.error.code : undefined
 
   useEffect(() => {
-    if (!on) {
-      setStatus(id, { state: 'idle' })
-      return
+    const state = (): LayerState => {
+      if (!on) return 'idle'
+      if (code === 'needs_key' && !fetchedAt) return 'needs_key'
+      if (!fetchedAt) return query.isError ? 'error' : 'loading'
+      if (query.isError && now - fetchedAt > Math.min(staleAfterMs, ERROR_GRACE_MS)) return 'error'
+      return now - fetchedAt > staleAfterMs ? 'stale' : 'ready'
     }
-    if (errorCode === 'needs_key') {
-      setStatus(id, { state: 'needs_key', note })
-      return
-    }
-    if (query.isError && !fetchedAt) {
-      setStatus(id, { state: 'error' })
-      return
-    }
-    if (!fetchedAt) {
-      setStatus(id, { state: 'loading' })
-      return
-    }
-    const state: LayerState = override ?? (query.isError ? 'error' : Date.now() - fetchedAt > staleAfterMs ? 'stale' : 'ready')
-    setStatus(id, { state, count, note, fetchedAt })
-  }, [id, on, fetchedAt, query.isError, errorCode, count, note, staleAfterMs, override, setStatus])
+    setStatus(id, { state: state(), count, note, fetchedAt })
+  }, [id, on, fetchedAt, query.isError, code, count, note, staleAfterMs, now, setStatus])
 }

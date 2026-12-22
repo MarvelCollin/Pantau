@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react'
 import type { FeatureCollection } from 'geojson'
-import { formatCoord } from '../lib/format'
-import { useLayerOn } from '../state/store'
-import { useMapLayer } from '../map/useMapLayer'
+import { formatCoord, niceName } from '../lib/format'
+import { distanceKm } from '../lib/geo'
+import { dotLayers } from '../map/marks'
+import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
+import { useLayerOn } from '../state/store'
+import { CameraPlayer } from '../ui/CameraPlayer'
+import { DetailHeader, ExternalLink, Facts, Gone, Section } from '../ui/Detail'
+import { Nearby } from '../ui/Nearby'
 import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
-import { DetailHeader, ExternalLink, Facts, Gone, Section } from '../ui/Detail'
-import { CameraPlayer } from '../ui/CameraPlayer'
-import { Nearby } from '../ui/Nearby'
-import { distanceKm } from './trails'
 
 export interface Camera {
   id: string
@@ -26,6 +27,12 @@ export interface Camera {
   note?: string
 }
 
+const operators: Record<Camera['source'], string> = {
+  'Bina Marga': 'Ministry of Public Works, Bina Marga',
+  'Jogja City': 'Yogyakarta City Government',
+  'LTA Singapore': 'Land Transport Authority, Singapore',
+}
+
 export function useCameras(enabled = true) {
   return useEnvelope<Camera[]>({ key: 'cameras', path: '/api/cameras', enabled, staleMs: 4 * 60_000, pollMs: 5 * 60_000 })
 }
@@ -34,7 +41,6 @@ function CamerasLayer() {
   const on = useLayerOn('cameras')
   const query = useCameras(on)
   const palette = usePalette()
-  const color = palette.color('cameras')
   const items = query.data?.items
 
   const data = useMemo<FeatureCollection | undefined>(
@@ -44,41 +50,43 @@ function CamerasLayer() {
         features: items.map((c) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
-          properties: { id: c.id, online: c.online ? 1 : 0, title: `${c.name}${c.online ? '' : ', listed as offline'}` },
+          properties: { id: c.id, state: c.online ? 'on' : 'off', title: `${c.name}${c.online ? '' : ', offline'}` },
         })),
       },
     [items],
   )
 
-  const specs = useMemo(
+  const specs = useMemo<LayerSpec[]>(
     () => [
+      ...dotLayers(
+        {
+          id: 'cameras-dot',
+          radius: ['interpolate', ['linear'], ['zoom'], 3, 2.4, 7, 5],
+          color: ['match', ['get', 'state'], 'on', palette.v('--c-cameras'), palette.v('--muted')],
+          opacity: ['match', ['get', 'state'], 'on', 1, 0.4],
+          sortKey: ['match', ['get', 'state'], 'on', 1, 0],
+        },
+        palette,
+      ).map((layer) => ({ ...layer, maxzoom: 7 }) as LayerSpec),
       {
         id: 'cameras-icon',
-        type: 'symbol' as const,
-        layout: { 'icon-image': 'square', 'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.4, 10, 0.6], 'icon-allow-overlap': true },
-        paint: {
-          'icon-color': color,
-          'icon-opacity': ['case', ['==', ['get', 'online'], 1], 1, 0.4],
-          'icon-halo-color': palette.halo,
-          'icon-halo-width': 1.5,
+        type: 'symbol',
+        minzoom: 7,
+        layout: {
+          'icon-image': ['concat', 'camera-', ['get', 'state']],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 7, 0.58, 12, 0.95],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'symbol-sort-key': ['match', ['get', 'state'], 'on', 1, 0],
         },
-      },
+        paint: { 'icon-opacity': ['match', ['get', 'state'], 'on', 1, 0.6] },
+      } as LayerSpec,
     ],
-    [color, palette.halo],
+    [palette],
   )
 
-  useMapLayer({
-    owner: 'cameras',
-    sourceId: 'cameras',
-    source: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-    layers: specs as never,
-    data,
-    visible: on,
-    interactive: ['cameras-icon'],
-  })
-
-  const online = items?.filter((c) => c.online).length
-  useLayerStatus('cameras', on, query, { count: online, note: 'online', staleAfterMs: 10 * 60_000 })
+  useMapLayer({ owner: 'cameras', sourceId: 'cameras', layers: specs, data, visible: on, interactive: ['cameras-dot', 'cameras-icon'], belowLabels: 'dots' })
+  useLayerStatus('cameras', on, query, { count: items?.filter((c) => c.online).length, note: `of ${items?.length ?? 0} online`, staleAfterMs: 15 * 60_000 })
   return null
 }
 
@@ -86,29 +94,25 @@ function CameraDetail({ id }: { id: string }) {
   const { data } = useCameras()
   const [failed, setFailed] = useState(false)
   const c = data?.items.find((i) => i.id === id)
-  if (!c) return <Gone layer="cameras" loading={!data} />
+  if (!c) return <Gone layer="cameras" loading={data ? false : undefined} />
+  const near = (data?.items ?? [])
+    .filter((o) => o.id !== c.id && o.online)
+    .map((o) => ({ o, km: distanceKm([o.lon, o.lat], [c.lon, c.lat]) }))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, 5)
 
   return (
     <>
-      <DetailHeader layer="cameras" title={c.name} subtitle={[c.area, c.source].filter(Boolean).join(', ')} />
-      <CameraPlayer id={c.id} title={c.name} image={c.image} page={c.page} stream={c.stream} note={c.note} onFailedChange={setFailed} />
+      <DetailHeader layer="cameras" title={niceName(c.name)} subtitle={[c.area, c.source].filter(Boolean).join(', ')} />
+      <CameraPlayer key={c.id} id={c.id} title={c.name} online={c.online} image={c.image} page={c.page} stream={c.stream} onFailedChange={setFailed} />
       <Facts
         rows={[
-          ['Status', c.online ? (failed ? 'Listed online, but not answering right now' : 'Online') : (c.note ?? 'Listed as offline by the operator')],
-          ['Operator', c.source === 'Bina Marga' ? 'Ministry of Public Works, Bina Marga' : c.source === 'Jogja City' ? 'Yogyakarta City Government' : 'Land Transport Authority, Singapore'],
+          ['Status', c.online ? (failed ? 'Listed as online, but not answering' : 'Online') : 'Offline'],
+          ['Run by', operators[c.source]],
           ['Location', <span className="num">{formatCoord(c.lat, c.lon)}</span>],
         ]}
       />
-      <Nearby
-        title="Nearby cameras"
-        layer="cameras"
-        items={(data?.items ?? [])
-          .filter((o) => o.id !== c.id)
-          .map((o) => ({ o, km: distanceKm([o.lon, o.lat], [c.lon, c.lat]) }))
-          .sort((a, b) => a.km - b.km)
-          .slice(0, 4)
-          .map(({ o, km }) => ({ id: o.id, lon: o.lon, lat: o.lat, label: o.name, sub: `${km < 10 ? km.toFixed(1) : Math.round(km)} km` }))}
-      />
+      <Nearby title="Nearest working cameras" layer="cameras" items={near.map(({ o, km }) => ({ id: o.id, label: niceName(o.name), sub: km < 0.1 ? 'at the same place' : `${km < 10 ? km.toFixed(1) : Math.round(km)} km away` }))} />
       {c.page && (
         <Section>
           <ExternalLink href={c.page}>Operator page</ExternalLink>

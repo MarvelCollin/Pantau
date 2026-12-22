@@ -1,0 +1,55 @@
+.chips {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  margin: 0 calc(var(--s4) * -1);
+  padding: 2px var(--s4);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.chips::-webkit-scrollbar {
+  display: none;
+}
+
+:root[data-shell='side'] .chips {
+  flex-wrap: wrap;
+}
+
+.chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--panel-sunk);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color var(--fast) var(--ease);
+}
+
+:root[data-shell='side'] .chip {
+  min-height: 36px;
+  padding: 0 11px 0 8px;
+}
+
+.chip > svg {
+  flex: none;
+}
+
+.chip:hover {
+  background: var(--panel-press);
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.chip[aria-pressed='true'] path {
+  fill: var(--on-brand);
+}

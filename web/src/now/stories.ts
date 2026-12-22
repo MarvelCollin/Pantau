@@ -1,0 +1,186 @@
+import type { AirStation } from '../layers/air'
+import type { Flight } from '../layers/aircraft'
+import type { ProvinceFires } from '../layers/karhutla'
+import type { Quake } from '../layers/quakes'
+import type { LayerId } from '../layers/registry'
+import type { Report } from '../layers/reports'
+import type { Volcano } from '../layers/volcanoes'
+import { hotspotKey, isTsunamiRisk } from '../layers/facts.ts'
+import { formatAgo, formatNumber, niceName, plural } from '../lib/format.ts'
+
+export interface Story {
+  key: string
+  layer: LayerId
+  id: string
+  weight: number
+  title: string
+  sub: string
+  figure?: string
+  tone?: string
+}
+
+export interface NewsInput {
+  now: number
+  quakes?: Quake[]
+  volcanoes?: Volcano[]
+  fires?: ProvinceFires[]
+  air?: AirStation[]
+  reports?: Report[]
+  emergencies?: Flight[]
+}
+
+const HOUR = 3600_000
+const DAY = 24 * HOUR
+const BIG_QUAKE = 6.5
+const REPEAT_COST = 13
+export const URGENT = 110
+const ISPU_TOP = 500
+const FIRE_FLOOR = 10
+const REPORT_WINDOW = 12 * HOUR
+
+const levelNames: Record<Volcano['level'], string> = { 1: 'Normal', 2: 'Waspada', 3: 'Siaga', 4: 'Awas' }
+
+const airWords: Record<string, string> = { moderate: 'moderate', unhealthy: 'unhealthy', very_unhealthy: 'very unhealthy', hazardous: 'hazardous' }
+
+function quakeStories(quakes: Quake[], now: number): Story[] {
+  const recent = quakes.filter((q) => q.source === 'BMKG' && now - q.time < (q.mag >= BIG_QUAKE ? 7 * DAY : DAY))
+  const notable = recent.filter((q) => (isTsunamiRisk(q) && now - q.time < DAY) || q.mag >= 5 || (q.felt && now - q.time < 12 * HOUR))
+  return notable
+    .map((q): Story => {
+      const hours = (now - q.time) / HOUR
+      const risk = isTsunamiRisk(q) && hours < 24
+      return {
+        key: `quake-${q.id}`,
+        layer: 'quakes',
+        id: q.id,
+        weight: risk ? 200 - hours : 34 + q.mag * 8 - Math.min(hours, 24) * 1.4 + Math.min(0, 24 - hours) * 0.1,
+        title: risk ? `Tsunami possible after M ${q.mag.toFixed(1)}` : q.place,
+        sub: [formatAgo(q.time, now), risk ? q.place : q.felt ? 'people felt it' : `${Math.round(q.depthKm)} km deep`].join(', '),
+        figure: q.mag.toFixed(1),
+        tone: risk ? 'var(--danger)' : 'var(--c-quakes)',
+      }
+    })
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 3)
+}
+
+function volcanoStories(volcanoes: Volcano[]): Story[] {
+  return volcanoes
+    .filter((v) => v.level >= 3 || v.erupting)
+    .map((v): Story => ({
+      key: `volcano-${v.code}`,
+      layer: 'volcanoes',
+      id: v.code,
+      weight: v.level === 4 ? 130 : v.erupting ? 72 : 60,
+      title: v.erupting ? `${v.name} erupted recently` : `${v.name} is restless`,
+      sub: `${levelNames[v.level]}, level ${v.level} of 4, ${v.province}`,
+      tone: `var(--lvl-${v.level})`,
+    }))
+    .sort((a, b) => b.weight - a.weight)
+}
+
+function airStory(stations: AirStation[]): Story[] {
+  const bad = stations.filter((s) => s.ispu > 100).sort((a, b) => b.ispu - a.ispu)
+  const believable = (s: AirStation) => s.ispu <= ISPU_TOP || bad.some((o) => o.id !== s.id && o.province === s.province && o.ispu > 200)
+  const worst = bad.find(believable)
+  if (!worst) return []
+  return [
+    {
+      key: `air-${worst.id}`,
+      layer: 'air',
+      id: worst.id,
+      weight: Math.min(110, 38 + worst.ispu / 6),
+      title: `Air is ${airWords[worst.category] ?? 'bad'} in ${niceName(worst.city)}`,
+      sub: `${worst.province ? `${niceName(worst.province)}, ` : ''}${plural(bad.length, 'station')} over the limit`,
+      figure: worst.ispu > ISPU_TOP ? '500+' : String(worst.ispu),
+      tone: worst.ispu > 200 ? 'var(--lvl-4)' : 'var(--lvl-3)',
+    },
+  ]
+}
+
+function fireStory(provinces: ProvinceFires[]): Story[] {
+  const top = provinces[0]
+  if (!top || top.high < FIRE_FLOOR) return []
+  const others = provinces.slice(1).filter((p) => p.high >= FIRE_FLOOR).length
+  return [
+    {
+      key: `fire-${top.province}`,
+      layer: 'karhutla',
+      id: hotspotKey(top.strongest),
+      weight: Math.min(105, 40 + top.high / 6),
+      title: `Fires in ${niceName(top.province)}`,
+      sub: `${formatNumber(top.high)} sure hotspots in 24 hours${others ? `, ${plural(others, 'more province', 'more provinces')} burning` : ''}`,
+      tone: 'var(--lvl-4)',
+    },
+  ]
+}
+
+function reportStories(reports: Report[], now: number): Story[] {
+  const places = new Map<string, Report[]>()
+  for (const r of reports) {
+    if (r.type !== 'flood' || now - r.time > REPORT_WINDOW) continue
+    const place = r.city ? niceName(r.city) : 'an unnamed place'
+    places.set(place, [...(places.get(place) ?? []), r])
+  }
+  return [...places.entries()]
+    .map(([place, list]): Story => {
+      const newest = [...list].sort((a, b) => b.time - a.time)[0]
+      return {
+        key: `flood-${place}`,
+        layer: 'reports',
+        id: newest.id,
+        weight: Math.min(95, 44 + list.length * 6),
+        title: `Flood in ${place}`,
+        sub: `${plural(list.length, 'report')} from people there, ${formatAgo(newest.time, now)}`,
+        tone: 'var(--c-reports)',
+      }
+    })
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 2)
+}
+
+function emergencyStories(flights: Flight[]): Story[] {
+  return flights.map((f) => ({
+    key: `emergency-${f.hex}`,
+    layer: 'flights' as const,
+    id: f.hex,
+    weight: 120,
+    title: `Emergency signal from ${f.callsign ?? f.reg ?? 'an aircraft'}`,
+    sub: f.emergency ?? 'Squawk 7700',
+    tone: 'var(--danger)',
+  }))
+}
+
+function spread(stories: Story[]): Story[] {
+  const seen = new Map<LayerId, number>()
+  return stories
+    .sort((a, b) => b.weight - a.weight)
+    .map((story) => {
+      const before = seen.get(story.layer) ?? 0
+      seen.set(story.layer, before + 1)
+      return { story, order: story.weight >= URGENT ? story.weight : story.weight - before * REPEAT_COST }
+    })
+    .sort((a, b) => b.order - a.order)
+    .map(({ story }) => story)
+}
+
+export function storiesFor(stories: Story[], layers: LayerId[]): Story[] {
+  const matters = (s: Story) => s.weight >= URGENT || layers.includes(s.layer)
+  return [...stories.filter(matters), ...stories.filter((s) => !matters(s))]
+}
+
+export function pickStories(input: NewsInput): Story[] {
+  const { now } = input
+  return spread([
+    ...quakeStories(input.quakes ?? [], now),
+    ...volcanoStories(input.volcanoes ?? []),
+    ...airStory(input.air ?? []),
+    ...fireStory(input.fires ?? []),
+    ...reportStories(input.reports ?? [], now),
+    ...emergencyStories(input.emergencies ?? []),
+  ])
+}
+
+export function latestQuake(quakes: Quake[] | undefined): Quake | undefined {
+  return quakes?.filter((q) => q.source === 'BMKG').sort((a, b) => b.time - a.time)[0]
+}
