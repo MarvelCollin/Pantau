@@ -5,8 +5,9 @@ import type { Quake } from '../layers/quakes'
 import type { LayerId } from '../layers/registry'
 import type { Report } from '../layers/reports'
 import type { Volcano } from '../layers/volcanoes'
-import { distressOf, hotspotKey, isTsunamiRisk } from '../layers/facts.ts'
-import { nearestTown } from '../map/towns.ts'
+import { distanceKm } from '../lib/geo.ts'
+import { distressOf, hotspotKey, isTsunamiRisk, reportPlace } from '../layers/facts.ts'
+import { plainPlace } from '../lib/place.ts'
 import { formatAgo, formatNumber, niceName, plural } from '../lib/format.ts'
 
 export interface Story {
@@ -23,6 +24,7 @@ export interface Story {
 export interface NewsInput {
   now: number
   quakes?: Quake[]
+  officialDown?: boolean
   volcanoes?: Volcano[]
   fires?: ProvinceFires[]
   air?: AirStation[]
@@ -43,8 +45,23 @@ const levelNames: Record<Volcano['level'], string> = { 1: 'Normal', 2: 'Waspada'
 
 const airWords: Record<string, string> = { moderate: 'moderate', unhealthy: 'unhealthy', very_unhealthy: 'very unhealthy', hazardous: 'hazardous' }
 
-function quakeStories(quakes: Quake[], now: number): Story[] {
-  const recent = quakes.filter((q) => q.source === 'BMKG' && now - q.time < (q.mag >= BIG_QUAKE ? 7 * DAY : DAY))
+function inRegion(q: Quake): boolean {
+  return q.lat > -13 && q.lat < 8 && q.lon > 94 && q.lon < 142
+}
+
+function isUnreported(q: Quake, official: Quake[], officialDown: boolean): boolean {
+  if (!inRegion(q) || (!officialDown && q.mag < 5.5)) return false
+  return !official.some((o) => Math.abs(o.time - q.time) < 3 * 60_000 && distanceKm([o.lon, o.lat], [q.lon, q.lat]) < 300)
+}
+
+function quakeWeight(q: Quake, hours: number): number {
+  if (q.mag >= BIG_QUAKE && hours < 6) return 122 + q.mag - hours * 2
+  return 34 + q.mag * 8 - Math.min(hours, 24) * 1.4 + Math.min(0, 24 - hours) * 0.1
+}
+
+function quakeStories(quakes: Quake[], now: number, officialDown: boolean): Story[] {
+  const official = quakes.filter((q) => q.source === 'BMKG')
+  const recent = quakes.filter((q) => (q.source === 'BMKG' || isUnreported(q, official, officialDown)) && now - q.time < (q.mag >= BIG_QUAKE ? 7 * DAY : DAY))
   const notable = recent.filter((q) => (isTsunamiRisk(q) && now - q.time < DAY) || q.mag >= 5 || (q.felt && now - q.time < 12 * HOUR))
   return notable
     .map((q): Story => {
@@ -54,9 +71,9 @@ function quakeStories(quakes: Quake[], now: number): Story[] {
         key: `quake-${q.id}`,
         layer: 'quakes',
         id: q.id,
-        weight: risk ? 200 - hours : 34 + q.mag * 8 - Math.min(hours, 24) * 1.4 + Math.min(0, 24 - hours) * 0.1,
-        title: risk ? `Tsunami possible after M ${q.mag.toFixed(1)}` : q.place,
-        sub: [formatAgo(q.time, now), risk ? q.place : q.felt ? 'people felt it' : `${Math.round(q.depthKm)} km deep`].join(', '),
+        weight: risk ? 200 - hours : quakeWeight(q, hours),
+        title: risk ? `Tsunami possible after M ${q.mag.toFixed(1)}` : plainPlace(q.place),
+        sub: [formatAgo(q.time, now), risk ? plainPlace(q.place) : q.felt ? 'people felt it' : `${Math.round(q.depthKm)} km deep`].join(', '),
         figure: q.mag.toFixed(1),
         tone: risk ? 'var(--danger)' : 'var(--c-quakes)',
       }
@@ -72,8 +89,8 @@ function volcanoStories(volcanoes: Volcano[]): Story[] {
       key: `volcano-${v.code}`,
       layer: 'volcanoes',
       id: v.code,
-      weight: v.level === 4 ? 130 : v.erupting ? 72 : 60,
-      title: v.erupting ? `${v.name} erupted recently` : `${v.name} is restless`,
+      weight: v.level === 4 ? 130 : (v.level === 3 ? 70 : 58) + (v.erupting ? 6 : 0),
+      title: v.erupting ? `${v.name} is erupting` : `${v.name} is restless`,
       sub: `${levelNames[v.level]}, level ${v.level} of 4, ${v.province}`,
       tone: `var(--lvl-${v.level})`,
     }))
@@ -120,7 +137,7 @@ function reportStories(reports: Report[], now: number): Story[] {
   const places = new Map<string, Report[]>()
   for (const r of reports) {
     if (r.type !== 'flood' || now - r.time > REPORT_WINDOW) continue
-    const place = r.city ? niceName(r.city) : `the ${nearestTown([r.lon, r.lat]).name} area`
+    const place = reportPlace(r)
     places.set(place, [...(places.get(place) ?? []), r])
   }
   return [...places.entries()]
@@ -167,13 +184,13 @@ function spread(stories: Story[]): Story[] {
 
 export function storiesFor(stories: Story[], layers: LayerId[]): Story[] {
   const matters = (s: Story) => s.weight >= URGENT || layers.includes(s.layer)
-  return [...stories.filter(matters), ...stories.filter((s) => !matters(s))]
+  return stories.filter(matters)
 }
 
 export function pickStories(input: NewsInput): Story[] {
   const { now } = input
   return spread([
-    ...quakeStories(input.quakes ?? [], now),
+    ...quakeStories(input.quakes ?? [], now, input.officialDown ?? false),
     ...volcanoStories(input.volcanoes ?? []),
     ...airStory(input.air ?? []),
     ...fireStory(input.fires ?? []),

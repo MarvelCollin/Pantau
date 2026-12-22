@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { MapPin } from '@phosphor-icons/react'
+import { aircraft, servesAirport } from '../layers/aircraft'
 import { useAircraftVersion } from '../layers/flights'
 import { prefetchLayer } from '../layers/prefetch'
 import { getEnvelope, getJson } from '../lib/api'
 import { queryClient } from '../lib/query'
-import { camera } from '../map/camera'
+import { INDONESIA, camera, type LonLat } from '../map/camera'
 import { useStore } from '../state/store'
 import { LayerMark } from '../ui/Mark'
 import { geoResults, localResults, viewLayers, type GeoHit, type Result } from './results'
@@ -61,7 +62,24 @@ function useResults(text: string) {
   })
   const fresh = settled === text.trim()
   const far = useMemo(() => (fresh ? geoResults(geo.data?.results ?? [], local) : []), [geo.data, local, fresh])
-  return { results: [...local, ...far], searching: !fresh || geo.isFetching, failed: geo.isError }
+  const offline = geo.fetchStatus === 'paused'
+  return { results: [...local, ...far], searching: !offline && (!fresh || geo.isFetching), failed: geo.isError, offline }
+}
+
+function boundsAround(airport: LonLat, code: string): [LonLat, LonLat] {
+  const points = [
+    airport,
+    ...aircraft
+      .live(Date.now())
+      .filter(({ flight }) => servesAirport(flight, code))
+      .map(({ flight }): LonLat => [flight.lon, flight.lat]),
+  ]
+  const lons = points.map(([lon]) => lon)
+  const lats = points.map(([, lat]) => lat)
+  return [
+    [Math.min(...lons) - 0.3, Math.min(...lats) - 0.3],
+    [Math.max(...lons) + 0.3, Math.max(...lats) + 0.3],
+  ]
 }
 
 function choose(r: Result) {
@@ -70,13 +88,15 @@ function choose(r: Result) {
   if (target.kind === 'item') store.select({ kind: 'item', layer: target.layer, id: target.id }, -1)
   else if (target.kind === 'place') store.select({ kind: 'point', lat: target.lat, lon: target.lon }, target.zoom)
   else {
-    if (target.kind === 'layer') store.setLayers([...new Set([...store.enabled, ...viewLayers(target.layer)])])
-    else {
+    if (target.kind === 'layer') {
+      store.setAirportFilter(null)
+      store.setLayers(viewLayers(target.layer))
+    } else {
       if (!store.enabled.includes('flights')) store.toggleLayer('flights')
       store.setAirportFilter(target.filter)
-      camera.go([target.lon, target.lat], 6)
     }
     store.open('home')
+    camera.fit(target.kind === 'layer' ? INDONESIA : boundsAround([target.lon, target.lat], target.filter.code), 1100, 48, 9)
   }
 }
 
@@ -89,6 +109,7 @@ export interface SearchState {
   results: Result[]
   searching: boolean
   failed: boolean
+  offline: boolean
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void
   finish: (r: Result) => void
   setActive: (i: number) => void
@@ -99,7 +120,7 @@ export function useSearch(close: () => void): SearchState {
   const [active, setActive] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
-  const { results, searching, failed } = useResults(text)
+  const { results, searching, failed, offline } = useResults(text)
   const open = useStore((s) => s.searching)
 
   useEffect(() => {
@@ -124,6 +145,7 @@ export function useSearch(close: () => void): SearchState {
     results,
     searching,
     failed,
+    offline,
     setActive,
     finish,
     onKeyDown: (e) => {
@@ -220,7 +242,7 @@ export function SearchResults({ search }: { search: SearchState }) {
       </p>
       {results.length === 0 && (
         <p className={styles.empty}>
-          {search.searching ? 'Searching' : search.failed ? 'Place search is not answering. Flights, volcanoes and cities still work.' : `Nothing found for “${text.trim()}”. Check the spelling or try a bigger place nearby.`}
+          {search.searching ? 'Searching' : search.offline ? 'You are offline. Only saved flights, volcanoes and larger towns can be found.' : search.failed ? 'Place search is not answering. Flights, volcanoes and cities still work.' : `Nothing found for “${text.trim()}”. Check the spelling or try a bigger place nearby.`}
         </p>
       )}
       <ul ref={list} id={listId} role="listbox" aria-label="Search results" className={styles.list}>

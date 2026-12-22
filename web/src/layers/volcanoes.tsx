@@ -4,6 +4,7 @@ import type { FeatureCollection } from 'geojson'
 import { Cube } from '@phosphor-icons/react'
 import { getEnvelope } from '../lib/api'
 import { formatCoord, formatNumber } from '../lib/format'
+import { distancesIn } from '../lib/place'
 import { camera } from '../map/camera'
 import { labelOffset, labelPaint } from '../map/marks'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
@@ -30,7 +31,7 @@ export interface Volcano {
 export const levels: Record<Volcano['level'], { id: string; roman: string; means: string }> = {
   1: { id: 'Normal', roman: 'I', means: 'No unusual activity.' },
   2: { id: 'Waspada', roman: 'II', means: 'Activity is above normal. Stay out of the closed area around the crater.' },
-  3: { id: 'Siaga', roman: 'III', means: 'Activity is rising and an eruption is possible. Keep well away from the slopes named in the advice.' },
+  3: { id: 'Siaga', roman: 'III', means: 'Activity is rising and an eruption is possible. Keep well away from the closed area.' },
   4: { id: 'Awas', roman: 'IV', means: 'An eruption is under way or close. Follow evacuation orders.' },
 }
 
@@ -53,7 +54,7 @@ function VolcanoesLayer() {
         features: items.map((v) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [v.lon, v.lat] },
-          properties: { id: v.code, level: v.level, name: v.name, title: `${v.name}, level ${levels[v.level].roman} ${levels[v.level].id}` },
+          properties: { id: v.code, level: v.level, weight: v.level, name: v.name, title: `${v.name}, ${levels[v.level].id}, level ${v.level} of 4` },
         })),
       },
     [items],
@@ -65,6 +66,7 @@ function VolcanoesLayer() {
       {
         id: 'volcanoes-icon',
         type: 'symbol',
+        filter: ['>=', ['get', 'level'], ['step', ['zoom'], 2, 4, 1]],
         layout: {
           'icon-image': ['concat', 'volcano-l', ['get', 'level']],
           'icon-size': ['interpolate', ['linear'], ['zoom'], 2, byLevel(0.62, 0.55, 0.34, 0.26), 5, byLevel(0.95, 0.85, 0.6, 0.46), 9, byLevel(1.25, 1.15, 0.95, 0.85)],
@@ -80,6 +82,13 @@ function VolcanoesLayer() {
         },
         paint: labelPaint(palette),
       },
+      {
+        id: 'volcanoes-space',
+        type: 'symbol',
+        filter: ['>=', ['get', 'level'], 3],
+        layout: { 'icon-image': ['concat', 'volcano-l', ['get', 'level']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 2, 0.55, 9, 1.2], 'icon-allow-overlap': true },
+        paint: { 'icon-opacity': 0 },
+      },
     ] as unknown as LayerSpec[]
   }, [palette, selected])
 
@@ -92,7 +101,6 @@ function VolcanoesLayer() {
 
 interface VolcanoReport {
   period: string
-  author?: string
   visual?: string
   photo?: string
   weather?: string
@@ -107,6 +115,10 @@ function reportDay(period: string): string {
   const day = /\d{4}-\d{2}-\d{2}/.exec(period)?.[0]
   const time = day ? Date.parse(`${day}T00:00:00Z`) : NaN
   return Number.isNaN(time) ? period : `Report for ${reportDate.format(time)}`
+}
+
+function joined(parts: string[]): string {
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
 }
 
 function Report({ code, name }: { code: string; name: string }) {
@@ -125,20 +137,26 @@ function Report({ code, name }: { code: string; name: string }) {
     )
   if (!data) return null
   const r = data.items
+  const far = distancesIn(r.advice)
   return (
     <>
-      <Section title="Latest observation">
-        <p>{reportDay(r.period)}, written in Indonesian by MAGMA</p>
-        {r.photo && <Photo src={r.photo} width={640} height={480} alt={`Observation photo of ${name}`} credit={r.author ? `Observer ${r.author}, MAGMA` : 'MAGMA'} />}
-        {r.visual && <Prose lang="id">{r.visual}</Prose>}
-      </Section>
       {r.advice && (
         <Section title="Official advice">
+          {far.length > 0 && (
+            <p>
+              Stay away from the summit. The distances named are <strong className="num">{joined(far.map((km) => `${km} km`))}</strong>, in the directions told below.
+            </p>
+          )}
           <Prose lang="id">
             <span style={{ whiteSpace: 'pre-line' }}>{r.advice.replace(/^\s*rekomendasi\s*:?\s*/i, '')}</span>
           </Prose>
         </Section>
       )}
+      <Section title="Latest observation">
+        <p>{reportDay(r.period)}, written in Indonesian by MAGMA</p>
+        {r.photo && <Photo src={r.photo} width={640} height={480} alt={`Observation photo of ${name}`} credit="MAGMA" from="MAGMA" />}
+        {r.visual && <Prose lang="id">{r.visual}</Prose>}
+      </Section>
       {(r.seismic.length > 0 || r.weather) && (
         <More label="Quakes and weather at the post">
           {r.seismic.map((s) => (
@@ -162,10 +180,10 @@ function VolcanoDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="volcanoes" title={v.name} subtitle={`${v.regency}, ${v.province}`} />
+      <DetailHeader layer="volcanoes" kind={`Volcano, ${level.id}`} title={v.name} subtitle={`${v.regency}, ${v.province}`} />
       <StaleNote layer="volcanoes" />
       <Lead value={level.id} tone={`var(--lvl-${v.level})`} label={`Level ${v.level} of 4. ${level.means}`} />
-      {v.erupting && <Notice tone="danger">MAGMA reports a recent eruption.</Notice>}
+      {v.erupting && <Notice tone="danger">MAGMA marks this volcano as erupting.</Notice>}
       <Actions>
         <ActionButton
           primary

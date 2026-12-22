@@ -27,7 +27,7 @@ export function Picks() {
       <ul>
         {picks.map((p) => (
           <li key={`${p.layer}:${p.id}`}>
-            <ListRow mark={<LayerMark id={p.layer} size={28} />} {...words(p)} onClick={() => select({ kind: 'item', layer: p.layer, id: p.id })} />
+            <ListRow mark={<LayerMark id={p.layer} size={28} color={p.level ? `var(--lvl-${p.level})` : undefined} />} {...words(p)} onClick={() => select({ kind: 'item', layer: p.layer, id: p.id })} />
           </li>
         ))}
       </ul>

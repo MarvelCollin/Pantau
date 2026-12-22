@@ -5,7 +5,8 @@ import { AirplaneTilt, Cube } from '@phosphor-icons/react'
 import { getEnvelope, getJson } from '../lib/api'
 import { formatAgo, formatCoord, formatNumber } from '../lib/format'
 import { greatCircle, type LonLat } from '../lib/geo'
-import { clockAt, zoneAt } from '../lib/time'
+import { countryName } from '../lib/place'
+import { clockAt, homeZone } from '../lib/time'
 import { useNow } from '../lib/useNow'
 import { camera } from '../map/camera'
 import { useMap } from '../map/context'
@@ -22,7 +23,7 @@ import { Actions, ActionButton, DetailHeader, ExternalLink, Facts, Gone, More, N
 import { aircraft, planeShape, planeTone, routeLabel, servesAirport, type Aircraft, type Flight, type RouteAirport } from './aircraft'
 import { airlineName, flightNumber } from './airlines'
 import { typeLabel } from './aircraftTypes'
-import { durationText, minutesLeft, phaseOf, progressOf, smoothArrival, type FlightState, type Leg, type Phase } from './arrival'
+import { arrivalZone, durationText, minutesLeft, phaseOf, progressOf, smoothArrival, type FlightState, type Leg, type Phase } from './arrival'
 import { cellsFor } from './cells'
 import { TrailBook, trailLine } from './trails'
 import { distressOf } from './facts'
@@ -111,7 +112,7 @@ function useFlightFeeds(on: boolean) {
     queryFn: ({ signal }) => getEnvelope<Flight[]>('/api/flights/overview', signal),
     enabled: on,
     staleTime: 40_000,
-    refetchInterval: (query) => (query.state.data?.missing ? 20_000 : detailed ? 90_000 : 45_000),
+    refetchInterval: (query) => (query.state.data?.missing ? 20_000 : 45_000),
   })
   const near = useQueries({
     queries: cells.map((cell) => ({
@@ -130,8 +131,7 @@ function useFlightFeeds(on: boolean) {
     const now = Date.now()
     for (const envelope of envelopes) {
       if (!envelope) continue
-      serverClock.observe(envelope.serverNow, now)
-      aircraft.ingest(envelope, now)
+      if (aircraft.ingest(envelope, now)) serverClock.observe(envelope.serverNow, now)
     }
   }, [stamp])
 
@@ -417,17 +417,18 @@ function FlightsLayer() {
     return () => camera.stopFollowing()
   }, [map, follow, selected])
 
+  const now = useNow(10_000)
   const inView = useMemo(() => {
-    const live = aircraft.live(Date.now()).filter(({ flight }) => !filter || servesAirport(flight, filter.code))
+    const live = aircraft.live(now).filter(({ flight }) => !filter || servesAirport(flight, filter.code))
     if (!view) return live.length
     const [w, s, e, n] = view.bounds
     return live.filter(({ flight: f }) => f.lat >= s && f.lat <= n && f.lon >= w && f.lon <= e).length
-  }, [version, view, filter])
+  }, [version, view, filter, now])
 
   useLayerStatus('flights', on, feed, {
     count: feed.data ? inView : undefined,
     note: filter ? `in view to or from ${filter.label}` : 'in view',
-    staleAfterMs: 3 * 60_000,
+    staleAfterMs: 100_000,
   })
   return null
 }
@@ -448,11 +449,10 @@ function TripBlock({ trip, flight, lost }: { trip: Trip; flight: Flight; lost: b
   let lands: number | undefined
   if (minutes !== undefined) {
     lands = smoothArrival(arrivals.get(flight.hex), now + minutes * 60_000)
+    if (arrivals.size > 200) arrivals.clear()
     arrivals.set(flight.hex, lands)
   }
   const shown = lands === undefined ? undefined : Math.max(1, Math.round((lands - now) / 60_000))
-  const zone = zoneAt(trip.to.lon, trip.to.lat)
-  const home = trip.to.country === 'Indonesia'
 
   return (
     <div className={styles.trip}>
@@ -477,7 +477,7 @@ function TripBlock({ trip, flight, lost }: { trip: Trip; flight: Flight; lost: b
           <>
             Lands in about <strong className="num">{durationText(shown)}</strong>
             <span className={styles.soft}>
-              , around <span className="num">{clockAt(lands, home ? zone : 'WIB')}</span>
+              , around <span className="num">{clockAt(lands, arrivalZone(trip.to, homeZone))}</span>
             </span>
           </>
         ) : (
@@ -488,6 +488,10 @@ function TripBlock({ trip, flight, lost }: { trip: Trip; flight: Flight; lost: b
       </p>
     </div>
   )
+}
+
+function wentQuiet(f: Flight): string {
+  return f.ground || (f.altFt !== null && f.altFt < 6000) ? 'It has probably landed.' : 'It has probably left receiver range.'
 }
 
 function usePhoto(hex: string) {
@@ -539,9 +543,9 @@ function FlightDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="flights" title={nameOf(f)} subtitle={[airline, typeLabel(f.type)].filter(Boolean).join(', ') || 'Unknown aircraft'} />
+      <DetailHeader layer="flights" kind={trip ? `Flight to ${trip.to.city}` : undefined} title={nameOf(f)} subtitle={[airline, typeLabel(f.type)].filter(Boolean).join(', ') || 'Unknown aircraft'} />
       {distressOf(f) && <Notice tone="danger">{distressOf(f)}.</Notice>}
-      {lost && <Notice>Signal lost {formatAgo(entry.heard, now)}. It has probably landed or left receiver range.</Notice>}
+      {lost && <Notice>Signal lost {formatAgo(entry.heard, now)}. {wentQuiet(f)}</Notice>}
       {trip ? <TripBlock trip={trip} flight={f} lost={lost} /> : <p className={styles.soft}>{phaseText[phaseOf(stateOf(f))]()}. The route of this flight is not known.</p>}
       {!lost && (
         <Actions>
@@ -573,8 +577,8 @@ function FlightDetail({ id }: { id: string }) {
       <Facts
         rows={[
           ['Now', phaseText[phaseOf(stateOf(f), trip?.leg)](trip)],
-          ['From', trip ? `${trip.from.name}, ${trip.from.country}` : undefined],
-          ['To', trip ? `${trip.to.name}, ${trip.to.country}` : undefined],
+          ['From', trip ? `${trip.from.name}, ${countryName(trip.from.country)}` : undefined],
+          ['To', trip ? `${trip.to.name}, ${countryName(trip.to.country)}` : undefined],
           ['Operator', f.military ? 'Military' : undefined],
           ['Position', <PositionRow hex={f.hex} at={entry.at} />],
         ]}

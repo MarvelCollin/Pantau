@@ -273,3 +273,23 @@
   height: 18px;
   width: 85%;
 }
+
+.photo {
+  position: relative;
+}
+
+.slow {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: fit-content;
+  padding: var(--s4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.waitNote {
+  color: var(--muted);
+}

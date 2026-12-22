@@ -1,0 +1,59 @@
+import type { LayerId } from '../layers/registry'
+import type { ViewId } from '../layers/views'
+import { formatNumber, plural } from '../lib/format.ts'
+import type { LayerStatus } from '../state/store'
+
+export interface Lead {
+  layer: LayerId
+  title: string
+  sub: string
+}
+
+type Statuses = Partial<Record<LayerId, LayerStatus>>
+
+export const viewTitles: Record<ViewId, string> = {
+  overview: 'In Indonesia now',
+  sky: 'In the sky now',
+  sea: 'At sea now',
+  earth: 'Quakes and volcanoes now',
+  fire: 'Fires and air now',
+  rain: 'Rain and floods now',
+  cameras: 'On the roads now',
+}
+
+function dead(status: LayerStatus | undefined): boolean {
+  return status?.state === 'needs_key' || (status?.state === 'error' && !status.fetchedAt)
+}
+
+export function leadFor(view: ViewId, status: Statuses): Lead | undefined {
+  const count = (id: LayerId) => status[id]?.count
+  const { flights, ships, cameras, karhutla } = status
+  if (view === 'sky') {
+    if (dead(flights)) return { layer: 'flights', title: 'Planes cannot be shown right now', sub: 'The source is not answering' }
+    if (flights?.count === undefined) return undefined
+    const above = count('satellites')
+    return { layer: 'flights', title: `${plural(flights.count, 'plane')} on this map`, sub: above === undefined ? 'Pick one to see where it goes' : `${plural(above, 'bright satellite')} above it, pick one to see where it goes` }
+  }
+  if (view === 'sea') {
+    if (dead(ships)) return { layer: 'ships', title: 'Ships cannot be shown right now', sub: 'The source is not answering, the sea is not empty' }
+    if (ships?.count === undefined) return undefined
+    return { layer: 'ships', title: `${plural(ships.count, 'ship')} heard near the coast`, sub: 'In the last 45 minutes, ships far out are not heard' }
+  }
+  if (view === 'cameras') {
+    if (dead(cameras)) return { layer: 'cameras', title: 'Road cameras cannot be shown right now', sub: 'The source is not answering' }
+    if (cameras?.count === undefined) return undefined
+    return { layer: 'cameras', title: `${plural(cameras.count, 'road camera')} working`, sub: 'Yogyakarta, national roads and Singapore' }
+  }
+  if (view === 'fire') {
+    if (dead(karhutla)) return { layer: 'karhutla', title: 'Fires cannot be shown right now', sub: 'The source is not answering, that does not mean there are none' }
+    if (karhutla?.count === undefined) return undefined
+    return { layer: 'karhutla', title: karhutla.count === 0 ? 'No forest fires seen today' : `${plural(karhutla.count, 'fire hotspot')} in 24 hours`, sub: [karhutla.note?.split(', ')[1], count('air') === undefined ? undefined : `${formatNumber(count('air')!)} air ${status.air?.note}`].filter(Boolean).join(', ') }
+  }
+  if (view === 'rain') {
+    if (dead(status.reports)) return { layer: 'reports', title: 'Flood reports cannot be shown right now', sub: 'The source is not answering, that does not mean it is dry' }
+    const reports = count('reports')
+    if (reports === undefined) return undefined
+    return { layer: 'reports', title: 'No flood reports in the last 12 hours', sub: `${plural(reports, 'report')} from people in 3 days` }
+  }
+  return undefined
+}

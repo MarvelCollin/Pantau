@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowClockwise, ArrowSquareOut, CaretDown } from '@phosphor-icons/react'
 import { refreshLayer } from '../layers/refresh'
 import { layerInfo, type LayerId } from '../layers/registry'
@@ -146,11 +146,34 @@ export function More({ label, children, onToggle }: { label: string; children: R
   )
 }
 
-export function Photo({ src, alt, width, height, credit }: { src: string; alt: string; width: number; height: number; credit?: ReactNode }) {
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
-  if (state === 'failed') return null
+const SLOW_PHOTO_MS = 6000
+const LOST_PHOTO_MS = 45_000
+
+export function Photo({ src, alt, width, height, credit, from }: { src: string; alt: string; width: number; height: number; credit?: ReactNode; from?: string }) {
+  const [state, setState] = useState<'loading' | 'slow' | 'ready' | 'failed'>('loading')
+  const figure = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const el = figure.current
+    if (!el) return
+    const timers: number[] = []
+    const watcher = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      watcher.disconnect()
+      timers.push(window.setTimeout(() => setState((s) => (s === 'loading' ? 'slow' : s)), SLOW_PHOTO_MS))
+      timers.push(window.setTimeout(() => setState((s) => (s === 'ready' ? s : 'failed')), LOST_PHOTO_MS))
+    })
+    watcher.observe(el)
+    return () => {
+      watcher.disconnect()
+      timers.forEach(clearTimeout)
+    }
+  }, [])
+
+  if (state === 'failed') return from ? <p className={styles.waitNote}>The photo from {from} did not load.</p> : null
   return (
-    <figure className={styles.photo} data-state={state}>
+    <figure ref={figure} className={styles.photo} data-state={state === 'slow' ? 'loading' : state}>
+      {state === 'slow' && <p className={styles.slow}>The photo is still loading{from ? ` from ${from}` : ''}</p>}
       <img src={src} alt={alt} width={width} height={height} loading="lazy" onLoad={() => setState('ready')} onError={() => setState('failed')} />
       {credit && <figcaption>{credit}</figcaption>}
     </figure>

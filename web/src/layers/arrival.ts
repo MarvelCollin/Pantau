@@ -1,4 +1,6 @@
 import { distanceKm, type LonLat } from '../lib/geo.ts'
+import { isIndonesia } from '../lib/place.ts'
+import { zoneAt, type Zone } from '../lib/time.ts'
 
 export interface Leg {
   from: LonLat
@@ -45,6 +47,10 @@ export function minutesLeft(state: FlightState, leg: Leg, shape: string): number
   const knots = landing ? state.speedKt : Math.max(state.speedKt, CRUISE_KT[shape] ?? CRUISE_KT.jet)
   const minutes = (left / (knots * 1.852)) * 60 + (landing ? 4 : APPROACH_MIN)
   return minutes < 20 * 60 ? Math.round(minutes) : undefined
+}
+
+export function arrivalZone(airport: { country: string; lon: number; lat: number }, elsewhere: Zone): Zone {
+  return isIndonesia(airport.country) ? zoneAt(airport.lon, airport.lat) : elsewhere
 }
 
 export function smoothArrival(previous: number | undefined, next: number): number {

@@ -42,6 +42,7 @@ export function useNews(): News {
   const air = useAir(later)
   const reports = useReports(later)
   const planes = useAircraftVersion()
+  const officialDown = !!quakes.data?.missing?.includes('BMKG')
 
   const provinces = useMemo(() => fires.data && provinceFires(fires.data.items), [fires.data])
   const stories = useMemo(
@@ -49,6 +50,7 @@ export function useNews(): News {
       pickStories({
         now,
         quakes: quakes.data?.items,
+        officialDown,
         volcanoes: volcanoes.data?.items,
         fires: provinces,
         air: air.data?.items,
@@ -58,7 +60,7 @@ export function useNews(): News {
           .map((a) => a.flight)
           .filter((f) => distressOf(f)),
       }),
-    [now, quakes.data, volcanoes.data, provinces, air.data, reports.data, planes],
+    [now, officialDown, quakes.data, volcanoes.data, provinces, air.data, reports.data, planes],
   )
 
   const settled = (s: Source) => !!s.data || s.isError
@@ -67,7 +69,7 @@ export function useNews(): News {
     latest: latestQuake(quakes.data?.items),
     waiting: !settled(quakes) || !settled(volcanoes),
     failed: [
-      ...failure('quakes', 'earthquakes from BMKG', quakes),
+      ...(officialDown ? [{ layer: 'quakes' as const, name: 'earthquakes from BMKG' }] : failure('quakes', 'earthquakes from BMKG', quakes)),
       ...failure('volcanoes', 'volcano levels from MAGMA', volcanoes),
       ...failure('karhutla', 'forest fires', fires),
       ...failure('air', 'air quality', air),

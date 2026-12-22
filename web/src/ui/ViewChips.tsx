@@ -2,6 +2,7 @@ import { GlobeHemisphereEast } from '@phosphor-icons/react'
 import { useEffect, useRef } from 'react'
 import { prefersReducedMotion } from '../lib/motion'
 import { matchingView, views } from '../layers/views'
+import { INDONESIA, camera } from '../map/camera'
 import { useStore } from '../state/store'
 import { LayerMark } from './Mark'
 import styles from './ViewChips.module.css'
@@ -22,7 +23,7 @@ export function ViewChips() {
   return (
     <div ref={row} className={styles.chips} role="group" aria-label="What the map shows">
       {views.map((v) => (
-        <button key={v.id} type="button" className={styles.chip} aria-pressed={current === v.id} onClick={() => setLayers(v.layers)}>
+        <button key={v.id} type="button" className={styles.chip} aria-pressed={current === v.id} onClick={() => (current === v.id ? camera.fit(INDONESIA) : setLayers(v.layers))}>
           {v.glyph === 'overview' ? <GlobeHemisphereEast size={18} weight="fill" aria-hidden="true" /> : <LayerMark id={v.glyph} size={18} />}
           {v.label}
         </button>

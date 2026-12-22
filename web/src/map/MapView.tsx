@@ -49,7 +49,7 @@ function hitsAt(map: MapLibre, e: MapMouseEvent, reach: number): Hit[] {
     }
     const key = `${layer}:${id}`
     const known = found.get(key)
-    if (!known || known.distance > distance) found.set(key, { kind: 'item', layer, id: String(id), title: String(feature.properties?.title ?? id), distance })
+    if (!known || known.distance > distance) found.set(key, { kind: 'item', layer, id: String(id), title: String(feature.properties?.title ?? id), level: feature.properties?.level, distance })
   }
   return [...found.values()].sort((a, b) => a.distance - b.distance)
 }
@@ -85,7 +85,7 @@ function handleTap(map: MapLibre, e: MapMouseEvent) {
   }
   const near = hits.filter((h) => h.distance <= hits[0].distance + (touch ? 9 : 4))
   if (near.length === 1) store.select({ kind: 'item', layer: near[0].layer, id: near[0].id })
-  else if (near.length > MAX_PICKS && map.getZoom() < 12) camera.go([e.lngLat.lng, e.lngLat.lat], map.getZoom() + 2.5)
+  else if (map.getZoom() < 12 && (near.length > MAX_PICKS || (near.length > 3 && near.every((h) => h.layer === near[0].layer && h.layer !== 'volcanoes')))) camera.go([e.lngLat.lng, e.lngLat.lat], map.getZoom() + 2.5)
   else store.offer(near.slice(0, MAX_PICKS))
 }
 
@@ -130,7 +130,7 @@ export function MapView({ children }: { children: ReactNode }) {
     }
     const publishSoon = () => {
       clearTimeout(publishTimer)
-      const wait = camera.following ? VIEW_EVERY_MS - (performance.now() - publishedAt) : 0
+      const wait = camera.gliding ? VIEW_EVERY_MS - (performance.now() - publishedAt) : 0
       if (wait <= 0) publish()
       else publishTimer = window.setTimeout(publish, wait)
     }
@@ -168,7 +168,7 @@ export function MapView({ children }: { children: ReactNode }) {
     })
     instance.on('moveend', () => {
       publishSoon()
-      if (!camera.following) updateTerrain()
+      if (!camera.gliding) updateTerrain()
     })
     instance.on('rotateend', () => {
       const bearing = Math.round(instance.getBearing())
@@ -227,7 +227,6 @@ export function MapView({ children }: { children: ReactNode }) {
         'icon-size': ['coalesce', ['get', 'size'], 1],
         'icon-anchor': ['match', ['get', 'icon'], 'pin-pin', 'bottom', 'center'],
         'icon-allow-overlap': true,
-        'icon-ignore-placement': true,
       },
     })
   }, [map])

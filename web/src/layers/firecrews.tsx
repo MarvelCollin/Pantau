@@ -117,7 +117,7 @@ function PostDetail({ post, reports }: { post: CrewPost; reports: CrewReport[] }
     <>
       <DetailHeader layer="firecrews" kind="Fire crew post" title={post.name} subtitle="Manggala Agni, the fire brigade of the Ministry of Forestry" />
       <StaleNote layer="firecrews" />
-      <Lead value={nearby.length} unit={nearby.length === 1 ? 'report' : 'reports'} label={`within ${REACH_KM} km in the past 30 days`} />
+      {nearby.length > 0 ? <Lead value={nearby.length} unit={nearby.length === 1 ? 'report' : 'reports'} label={`within ${REACH_KM} km in the past 30 days`} /> : <Prose>No field reports within {REACH_KM} km in the past 30 days.</Prose>}
       <Nearby title="Latest work nearby" layer="firecrews" items={nearby.slice(0, 5).map((r) => ({ id: r.id, label: placeParts(r.place).slice(0, 2).join(', '), sub: `${kindNames[r.kind]}, ${formatDay(r.date)}` }))} />
       <Facts rows={[['Location', <span className="num">{formatCoord(post.lat, post.lon)}</span>]]} />
       <Section>

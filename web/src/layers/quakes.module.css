@@ -1,0 +1,17 @@
+.felt {
+  display: grid;
+  gap: var(--s3);
+}
+
+.felt li {
+  display: grid;
+  gap: 2px;
+}
+
+.felt strong {
+  font-weight: 600;
+}
+
+.felt span {
+  color: var(--muted);
+}

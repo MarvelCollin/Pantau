@@ -129,7 +129,7 @@
 .theme span {
   display: grid;
   place-items: center;
-  min-height: 40px;
+  min-height: 44px;
   border-radius: var(--r-full);
   font-weight: 600;
 }

@@ -25,18 +25,10 @@ export default function App() {
 
   return (
     <div className={styles.app}>
-      <a className="skip-link" href="#panel">
-        Skip the map
+      <a className="skip-link" href="#map">
+        Skip to the map
       </a>
       <h1 className="sr-only">Pantau, live map of Indonesia</h1>
-      <main className={styles.map}>
-        <Suspense fallback={null}>
-          <MapView>
-            <DataLayers />
-          </MapView>
-        </Suspense>
-        <MapUi />
-      </main>
       {!side && <PhoneSearch />}
       <aside ref={panel} aria-label="What is on the map">
         {side ? (
@@ -49,6 +41,14 @@ export default function App() {
           </Sheet>
         )}
       </aside>
+      <main id="map" tabIndex={-1} className={styles.map}>
+        <Suspense fallback={null}>
+          <MapView>
+            <DataLayers />
+          </MapView>
+        </Suspense>
+        <MapUi />
+      </main>
       <Telemetry />
     </div>
   )

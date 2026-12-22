@@ -374,8 +374,8 @@ class CameraController {
     this.map?.touchZoomRotate.enable()
   }
 
-  get following(): boolean {
-    return this.followFrame !== 0
+  get gliding(): boolean {
+    return this.followFrame !== 0 || this.orbitFrame !== 0
   }
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { durationText, minutesLeft, phaseOf, progressOf, smoothArrival, type Leg } from './arrival.ts'
+import { arrivalZone, durationText, minutesLeft, phaseOf, progressOf, smoothArrival, type Leg } from './arrival.ts'
 
 const leg: Leg = { from: [106.66, -6.13], to: [124.93, 1.55] }
 
@@ -42,4 +42,11 @@ test('durations read naturally', () => {
   assert.equal(durationText(45), '45 min')
   assert.equal(durationText(120), '2 h')
   assert.equal(durationText(135), '2 h 15 min')
+})
+
+test('an arrival in Indonesia is told in the time of that airport', () => {
+  const denpasar = { country: 'ID', lon: 115.17, lat: -8.75 }
+  assert.equal(arrivalZone(denpasar, 'WIB'), 'WITA')
+  assert.equal(arrivalZone({ ...denpasar, country: 'Indonesia' }, 'WIB'), 'WITA')
+  assert.equal(arrivalZone({ country: 'SG', lon: 103.99, lat: 1.36 }, 'WIB'), 'WIB')
 })

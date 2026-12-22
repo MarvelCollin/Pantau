@@ -11,10 +11,10 @@ export function useMotionLoop(active: boolean, draw: (now: number) => number, wa
     let timer = 0
     let frame = 0
     const run = () => {
-      cancelAnimationFrame(frame)
       clearTimeout(timer)
-      if (document.visibilityState !== 'visible') return
+      if (frame || document.visibilityState !== 'visible') return
       frame = requestAnimationFrame(() => {
+        frame = 0
         const wait = drawRef.current(Date.now())
         if (Number.isFinite(wait)) timer = window.setTimeout(run, Math.max(0, wait - 8))
       })

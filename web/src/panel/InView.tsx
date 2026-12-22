@@ -1,36 +1,59 @@
 import { useEffect, useState } from 'react'
 import { camera } from '../map/camera'
-import { itemsInView, type ViewItem } from '../map/inView'
+import { layerInfo } from '../layers/registry'
+import { groupsInView, type ViewGroup } from '../map/inView'
 import { useStore } from '../state/store'
 import { More } from '../ui/Detail'
 import { ListRow } from '../ui/ListRow'
 import { LayerMark } from '../ui/Mark'
+import styles from './Home.module.css'
+
+const SHORT = 5
+
+function Group({ group }: { group: ViewGroup }) {
+  const select = useStore((s) => s.select)
+  const [all, setAll] = useState(false)
+  const items = all ? group.items : group.items.slice(0, SHORT)
+  return (
+    <section aria-label={layerInfo(group.layer).label}>
+      <ul>
+        {items.map((item) => (
+          <li key={item.id}>
+            <ListRow mark={<LayerMark id={item.layer} size={22} color={item.level ? `var(--lvl-${item.level})` : undefined} />} title={item.title} onClick={() => select({ kind: 'item', layer: item.layer, id: item.id })} />
+          </li>
+        ))}
+      </ul>
+      {items.length < group.items.length && (
+        <button type="button" className={styles.more} onClick={() => setAll(true)}>
+          Show {group.items.length - items.length} more, {layerInfo(group.layer).label.toLowerCase()}
+        </button>
+      )}
+    </section>
+  )
+}
 
 function Items() {
   const view = useStore((s) => s.view)
   const enabled = useStore((s) => s.enabled)
-  const select = useStore((s) => s.select)
-  const [items, setItems] = useState<ViewItem[]>([])
+  const [groups, setGroups] = useState<ViewGroup[]>([])
 
   useEffect(() => {
     const read = () => {
       const map = camera.canvasMap
-      if (map && document.visibilityState === 'visible') setItems(itemsInView(map))
+      if (map && document.visibilityState === 'visible') setGroups(groupsInView(map))
     }
     read()
     const timer = setInterval(read, 5000)
     return () => clearInterval(timer)
   }, [view, enabled])
 
-  if (items.length === 0) return <p>Nothing is in this part of the map.</p>
+  if (groups.length === 0) return <p>Nothing is in this part of the map.</p>
   return (
-    <ul>
-      {items.map((item) => (
-        <li key={`${item.layer}:${item.id}`}>
-          <ListRow mark={<LayerMark id={item.layer} size={22} />} title={item.title} onClick={() => select({ kind: 'item', layer: item.layer, id: item.id })} />
-        </li>
+    <>
+      {groups.map((group) => (
+        <Group key={group.layer} group={group} />
       ))}
-    </ul>
+    </>
   )
 }
 

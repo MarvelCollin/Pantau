@@ -3,7 +3,7 @@ import type { FeatureCollection } from 'geojson'
 import { formatAgo, formatCoord, formatNumber, niceName } from '../lib/format'
 import { distanceKm, type LonLat } from '../lib/geo'
 import { clockAt, zoneAt } from '../lib/time'
-import { dotLayers, labelOffset, labelPaint } from '../map/marks'
+import { labelOffset, labelPaint } from '../map/marks'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
 import { useLayerOn, useSelectedId } from '../state/store'
@@ -62,16 +62,26 @@ function AirLayer() {
         features: items.map((s) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
-          properties: { id: s.id, cat: s.category, ispu: s.ispu, label: ispuLabel(s.ispu), title: `${niceName(s.city)}, air ${airCategories[s.category].en.toLowerCase()}, ISPU ${ispuLabel(s.ispu)}` },
+          properties: { id: s.id, cat: s.category, ispu: s.ispu, weight: s.ispu, label: ispuLabel(s.ispu), title: `${niceName(s.city)}, air ${airCategories[s.category].en.toLowerCase()}, ISPU ${ispuLabel(s.ispu)}` },
         })),
       },
     [items],
   )
 
   const specs = useMemo<LayerSpec[]>(() => {
-    const color = ['match', ['get', 'cat'], ...Object.entries(airCategories).flatMap(([k, v]) => [k, palette.v(v.color)]), palette.v('--muted')]
     return [
-      ...dotLayers({ id: 'air-dot', radius: ['interpolate', ['linear'], ['zoom'], 3, byWorry(2, 5), 6, byWorry(4, 8), 9, byWorry(9, 12)], color, opacity: ['interpolate', ['linear'], ['zoom'], 5, byWorry(0.75, 1), 7, 1], sortKey: ['get', 'ispu'] }, palette),
+      {
+        id: 'air-dot',
+        type: 'symbol',
+        layout: {
+          'icon-image': ['concat', 'tile-', ['get', 'cat']],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 3, byWorry(0.26, 0.55), 6, byWorry(0.42, 0.75), 9, byWorry(0.8, 1)],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'symbol-sort-key': ['get', 'ispu'],
+        },
+        paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 5, byWorry(0.8, 1), 7, 1] },
+      } as LayerSpec,
       {
         id: 'air-value',
         type: 'symbol',
@@ -82,7 +92,7 @@ function AirLayer() {
     ]
   }, [palette, selected])
 
-  useMapLayer({ owner: 'air', sourceId: 'air', layers: specs, data, visible: on, interactive: ['air-dot'], belowLabels: 'dots' })
+  useMapLayer({ owner: 'air', sourceId: 'air', layers: specs, data, visible: on, interactive: ['air-dot'] })
   const bad = items?.filter((s) => s.ispu > 100).length
   useLayerStatus('air', on, query, { count: items?.length, note: bad ? `stations, ${bad} unhealthy` : 'stations, none unhealthy', staleAfterMs: 3 * 3600_000 })
   return null

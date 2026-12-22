@@ -18,7 +18,7 @@ function statusText(info: LayerInfo, status: LayerStatus | undefined, on: boolea
   return { text: count }
 }
 
-export function LayerRow({ info }: { info: LayerInfo }) {
+export function LayerRow({ info, quiet }: { info: LayerInfo; quiet?: boolean }) {
   const on = useStore((s) => s.enabled.includes(info.id))
   const status = useStore((s) => s.status[info.id])
   const toggle = useStore((s) => s.toggleLayer)
@@ -47,7 +47,7 @@ export function LayerRow({ info }: { info: LayerInfo }) {
         </span>
         <SwitchTrack on={on} />
       </button>
-      {on && trouble && status?.state !== 'needs_key' && (
+      {on && trouble && !quiet && status?.state !== 'needs_key' && (
         <button type="button" className={styles.retry} onClick={() => refreshLayer(info.id)}>
           Try again
           <span className="sr-only"> to load {info.label.toLowerCase()}</span>

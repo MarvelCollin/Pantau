@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { RasterSourceSpecification } from 'maplibre-gl'
 import { getJson } from '../lib/api'
-import { formatCoord } from '../lib/format'
-import { compass } from '../lib/geo'
+import { formatCoord, formatNumber } from '../lib/format'
+import { plainPlace } from '../lib/place'
+import { useOnline } from '../lib/useOnline'
+import { nearestTown } from '../map/towns'
+import { bearing, compass } from '../lib/geo'
 import { clockAt, homeZone, zoneAt, zoneName } from '../lib/time'
 import { firstLabelLayer, useMap } from '../map/context'
 import { useLayerOn } from '../state/store'
@@ -170,6 +173,7 @@ interface AirQuality {
 }
 
 interface Place {
+  localityInfo?: { administrative?: { name: string; adminLevel?: number }[]; informative?: { name: string; description?: string }[] }
   city?: string
   locality?: string
   principalSubdivision?: string
@@ -204,6 +208,8 @@ function rainWord(hours: { t: string; rain: number }[]): string {
   return hours.some((h) => h.rain >= 25) ? 'A small chance of rain in the next 12 hours.' : 'Rain is unlikely in the next 12 hours.'
 }
 
+const PROVINCE_LEVEL = 4
+
 export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
   const la = lat.toFixed(2)
   const lo = lon.toFixed(2)
@@ -231,8 +237,13 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
   })
 
   const p = place.data
-  const name = p ? p.city || p.locality || p.principalSubdivision || 'Open sea' : place.isError ? 'This spot' : 'Finding this place'
-  const sub = p ? [p.locality !== name ? p.locality : undefined, p.principalSubdivision !== name ? p.principalSubdivision : undefined, p.countryName].filter(Boolean).join(', ') : ''
+  const online = useOnline()
+  const water = p?.localityInfo?.informative?.find((i) => /\b(sea|ocean|gulf|bay|strait)\b/i.test(i.description ?? ''))?.name
+  const atSea = !!p && !p.city && !(p.localityInfo?.administrative ?? []).some((a) => (a.adminLevel ?? 0) > PROVINCE_LEVEL)
+  const town = nearestTown([lon, lat])
+  const fromTown = `${formatNumber(Math.round(town.km))} km ${compass(bearing([town.lon, town.lat], [lon, lat]))} of ${town.name}`
+  const name = p ? (atSea ? water || 'Open sea' : plainPlace(p.city || p.locality)) : place.isError || !online ? 'This spot' : 'Finding this place'
+  const sub = atSea ? fromTown : p ? [plainPlace(p.locality) !== name ? plainPlace(p.locality) : undefined, plainPlace(p.principalSubdivision) !== name ? plainPlace(p.principalSubdivision) : undefined, p.countryName].filter(Boolean).join(', ') : ''
   const c = forecast.data?.current
   const hours = useMemo(() => {
     const h = forecast.data?.hourly
@@ -242,7 +253,9 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
   return (
     <>
       <DetailHeader layer="weather" kind="Weather here" title={name} subtitle={sub || formatCoord(lat, lon)} />
-      {forecast.isError ? (
+      {!online && !c ? (
+        <Prose>You are offline, and weather needs a connection. It loads by itself when you are back.</Prose>
+      ) : forecast.isError ? (
         <>
           <Prose>The weather service is not answering.</Prose>
           <Actions>
@@ -263,7 +276,7 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
               {hours.map((h, i) => (
                 <li key={h.t} className={styles.hour}>
                   <span className={`num ${styles.when}`}>{i === 0 ? 'Now' : h.t.slice(11, 16)}</span>
-                  <span className={`num ${styles.temp}`}>{Math.round(h.temp)}°</span>
+                  <span className={`num ${styles.temp}`}>{Math.round(i === 0 ? c.temperature_2m : h.temp)}°</span>
                   <span className={styles.bar} aria-hidden="true">
                     <span style={{ height: `${h.rain}%` }} />
                   </span>

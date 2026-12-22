@@ -1,4 +1,6 @@
 import { useMemo } from 'react'
+import { plainPlace } from '../lib/place'
+import { useVolcanoes } from './volcanoes'
 import { useQuery } from '@tanstack/react-query'
 import type { FeatureCollection } from 'geojson'
 import { getJson } from '../lib/api'
@@ -62,7 +64,10 @@ interface FirePlace {
   countryName?: string
 }
 
+const CRATER_KM = 4
+
 function FireDetail({ id }: { id: string }) {
+  const volcanoes = useVolcanoes()
   const { data } = useFires()
   const f = data?.items.find((i) => fireId(i) === id)
   const place = useQuery({
@@ -77,14 +82,15 @@ function FireDetail({ id }: { id: string }) {
   const cluster = data!.items.filter((o) => Math.abs(o[0] - f[0]) < 0.1 && Math.abs(o[1] - f[1]) < 0.1 && distanceKm([o[1], o[0]], here) <= 10)
   const town = nearestTown(here)
   const p = place.data
-  const spot = p ? p.locality || p.city || p.principalSubdivision : undefined
-  const area = p ? [p.principalSubdivision, p.countryName].filter(Boolean).join(', ') : `${Math.round(town.km)} km from ${town.name}`
+  const volcano = volcanoes.data?.items.map((v) => ({ v, km: distanceKm([v.lon, v.lat], here) })).filter(({ km }) => km <= CRATER_KM).sort((a, b) => a.km - b.km)[0]?.v
+  const spot = p ? plainPlace(p.locality || p.city || p.principalSubdivision) : undefined
+  const area = p ? [plainPlace(p.principalSubdivision), p.countryName].filter(Boolean).join(', ') : `${Math.round(town.km)} km from ${town.name}`
 
   return (
     <>
-      <DetailHeader layer="fires" title={spot ? `Heat spot near ${spot}` : 'Heat spot'} subtitle={`${formatAgo(time)}, ${dateAt(time, zoneAt(f[1], f[0]))}`} />
+      <DetailHeader layer="fires" kind={volcano ? 'Volcano heat' : undefined} title={volcano ? `Heat on ${volcano.name}` : spot ? `Heat spot near ${spot}` : 'Heat spot'} subtitle={`${formatAgo(time)}, ${dateAt(time, zoneAt(f[1], f[0]))}`} />
       <StaleNote layer="fires" />
-      <Lead value={formatNumber(f[2])} unit="MW" label="Heat given off, a rough measure of how strong the fire is" />
+      <Lead value={formatNumber(f[2])} unit="MW" label={volcano ? 'Heat given off, most likely by lava or the crater and not by a forest fire' : 'Heat given off, a rough measure of how strong the fire is'} />
       <Facts
         rows={[
           ['Area', area],

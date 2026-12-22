@@ -58,6 +58,7 @@ function ShareButton() {
 
 export function DetailPage({ selection }: { selection: NonNullable<Selection> }) {
   const select = useStore((s) => s.select)
+  useNow(10_000)
   const Detail = selection.kind === 'item' ? layerModules[selection.layer].Detail : null
 
   return (

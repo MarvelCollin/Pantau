@@ -18,6 +18,7 @@ interface Drag {
   at: number
   time: number
   speed: number
+  sideways: boolean
   mode: 'undecided' | 'sheet' | 'content'
 }
 
@@ -117,7 +118,7 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
         return
       }
       const t = e.touches[0]
-      drag.current = { startY: t.clientY, startX: t.clientX, from: shownRef.current, at: t.clientY, time: e.timeStamp, speed: 0, mode: 'undecided' }
+      drag.current = { startY: t.clientY, startX: t.clientX, from: shownRef.current, at: t.clientY, time: e.timeStamp, speed: 0, sideways: false, mode: 'undecided' }
     }
     const move = (e: TouchEvent) => {
       const d = drag.current
@@ -129,14 +130,25 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
         if (Math.hypot(dx, dy) < 6) return
         const inBody = scroller.contains(e.target as Node)
         const scrolls = shownRef.current >= stops.full - 1 && inBody && (dy < 0 || scroller.scrollTop > 0)
-        d.mode = Math.abs(dx) > Math.abs(dy) || scrolls ? 'content' : 'sheet'
+        d.sideways = Math.abs(dx) > Math.abs(dy)
+        d.mode = d.sideways || scrolls ? 'content' : 'sheet'
         d.startY = t.clientY
         d.at = t.clientY
         d.time = e.timeStamp
         if (d.mode === 'sheet' && e.cancelable) e.preventDefault()
         return
       }
-      if (d.mode !== 'sheet') return
+      if (d.mode === 'content' && !d.sideways && scroller.scrollTop <= 0 && t.clientY > d.at) {
+        d.mode = 'sheet'
+        d.startY = t.clientY
+        d.at = t.clientY
+        d.time = e.timeStamp
+        return
+      }
+      if (d.mode !== 'sheet') {
+        d.at = t.clientY
+        return
+      }
       if (e.cancelable) e.preventDefault()
       const elapsed = Math.max(1, e.timeStamp - d.time)
       d.speed = d.speed * 0.4 + ((t.clientY - d.at) / elapsed) * 0.6

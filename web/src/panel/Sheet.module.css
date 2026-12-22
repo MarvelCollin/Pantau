@@ -47,7 +47,7 @@
 .handle::after {
   content: '';
   position: absolute;
-  inset: -12px 25% -4px;
+  inset: -14px 25% -8px;
 }
 
 .handle:focus-visible {

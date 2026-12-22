@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Quake } from '../layers/quakes'
 import type { Volcano } from '../layers/volcanoes'
-import { latestQuake, pickStories, storiesFor } from './stories.ts'
+import { latestQuake, pickStories, storiesFor, URGENT } from './stories.ts'
 
 const now = 1_800_000_000_000
 const quake = (over: Partial<Quake>): Quake => ({ id: 'q', source: 'BMKG', time: now - 3600_000, lat: 0, lon: 120, mag: 4, depthKm: 10, place: 'Laut Banda', ...over })
@@ -26,7 +26,7 @@ test('"tidak berpotensi tsunami" is not a warning', () => {
 test('small, old and foreign quakes and calm volcanoes are no news', () => {
   const stories = pickStories({
     now,
-    quakes: [quake({ mag: 3.1 }), quake({ mag: 6, time: now - 30 * 3600_000 }), quake({ mag: 7, source: 'USGS' })],
+    quakes: [quake({ mag: 3.1 }), quake({ mag: 6, time: now - 30 * 3600_000 }), quake({ mag: 7, source: 'USGS', lat: 36, lon: 140 })],
     volcanoes: [volcano({ level: 2 })],
     air: [],
     fires: [],
@@ -61,18 +61,36 @@ test('many restless volcanoes do not push other news away', () => {
   assert.ok(stories.findIndex((s) => s.layer === 'quakes') < 3)
 })
 
-test('a chosen view puts its own news first, after anything urgent', () => {
+test('a chosen view keeps its own news and anything urgent', () => {
   const stories = pickStories({
     now,
     quakes: [quake({ id: 'q', mag: 5.6 })],
     volcanoes: [volcano({ code: 'AWA', level: 4 })],
     reports: [{ id: 'r', type: 'flood', lat: 0, lon: 0, time: now, city: 'Bekasi', link: '' }],
   })
-  assert.deepEqual(storiesFor(stories, ['weather', 'reports']).map((s) => s.layer), ['volcanoes', 'reports', 'quakes'])
+  assert.deepEqual(storiesFor(stories, ['weather', 'reports']).map((s) => s.layer), ['volcanoes', 'reports'])
 })
 
 test('one station above the top of the scale is a broken sensor until a neighbour agrees', () => {
   const station = (id: string, ispu: number) => ({ id, city: 'Banjarmasin', province: 'Kalimantan Selatan', address: '', time: now, ispu, category: 'hazardous' as const, lat: 0, lon: 0 })
   assert.deepEqual(pickStories({ now, air: [station('a', 900)] }), [])
   assert.equal(pickStories({ now, air: [station('a', 900), station('b', 260)] })[0].id, 'a')
+})
+
+test('a big quake only USGS lists is news, one BMKG lists too is told once', () => {
+  const usgs = quake({ id: 'u', source: 'USGS', mag: 7.8, time: now - 600_000 })
+  assert.deepEqual(pickStories({ now, quakes: [usgs], officialDown: true }).map((s) => s.id), ['u'])
+  assert.deepEqual(pickStories({ now, quakes: [usgs, quake({ id: 'b', mag: 7.6, time: now - 610_000 })] }).map((s) => s.id), ['b'])
+  assert.deepEqual(pickStories({ now, quakes: [quake({ source: 'USGS', mag: 5.1 })] }), [])
+})
+
+test('a fresh major quake leads without a tsunami warning', () => {
+  const [story] = pickStories({ now, quakes: [quake({ mag: 7.5, time: now - 600_000 })], volcanoes: [volcano({ level: 3, erupting: true })] })
+  assert.equal(story.layer, 'quakes')
+  assert.ok(story.weight >= URGENT)
+})
+
+test('a higher alert level leads a lower one that is erupting', () => {
+  const stories = pickStories({ now, volcanoes: [volcano({ code: 'two', level: 2, erupting: true }), volcano({ code: 'three', level: 3 })] })
+  assert.deepEqual(stories.map((s) => s.id), ['three', 'two'])
 })

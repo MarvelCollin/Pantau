@@ -1,6 +1,7 @@
 import { airCategories } from '../layers/air'
 import type { LayerId } from '../layers/registry'
 import type { Shape } from '../map/shapes'
+import { useStore } from '../state/store'
 import { Mark } from './Mark'
 import styles from './Legend.module.css'
 
@@ -31,16 +32,16 @@ const legends: Partial<Record<LayerId, Item[]>> = {
     { shape: 'dots', color: c('satellites'), label: 'Where it goes' },
   ],
   quakes: [
-    { shape: 'dot', color: c('quakes'), label: 'M 3', size: 11 },
-    { shape: 'dot', color: c('quakes'), label: 'M 5', size: 20 },
-    { shape: 'dot', color: c('quakes'), label: 'M 7', size: 32 },
+    { shape: 'dot', color: c('quakes'), label: 'M 3', size: 14 },
+    { shape: 'dot', color: c('quakes'), label: 'M 5', size: 30 },
+    { shape: 'dot', color: c('quakes'), label: 'M 7', size: 44 },
     { shape: 'dot', color: c('quakes'), label: 'Older than a day', size: 18, faded: true },
   ],
   volcanoes: [
-    { shape: 'volcano', color: 'var(--lvl-1)', label: '1 Normal' },
-    { shape: 'volcano', color: 'var(--lvl-2)', label: '2 Waspada' },
-    { shape: 'volcano', color: 'var(--lvl-3)', label: '3 Siaga' },
-    { shape: 'volcano', color: 'var(--lvl-4)', label: '4 Awas' },
+    { shape: 'volcano', color: 'var(--lvl-1)', label: 'Level 1, Normal' },
+    { shape: 'volcano', color: 'var(--lvl-2)', label: '2, Waspada' },
+    { shape: 'volcano', color: 'var(--lvl-3)', label: '3, Siaga' },
+    { shape: 'volcano', color: 'var(--lvl-4)', label: '4, Awas' },
   ],
   fires: [
     { shape: 'dot', color: c('fires'), label: 'Weak heat', size: 13 },
@@ -70,7 +71,7 @@ const legends: Partial<Record<LayerId, Item[]>> = {
     { shape: 'volcano', color: c('reports'), label: 'Volcano' },
     { shape: 'quake', color: c('reports'), label: 'Quake damage' },
   ],
-  air: Object.values(airCategories).map((a) => ({ shape: 'dot' as const, color: `var(${a.color})`, label: a.en, size: 18 })),
+  air: Object.values(airCategories).map((a) => ({ shape: 'tile' as const, color: `var(${a.color})`, label: a.en, size: 18 })),
   cameras: [
     { shape: 'camera', color: c('cameras'), label: 'Working' },
     { shape: 'camera', color: 'var(--muted)', label: 'Offline', faded: true },
@@ -89,15 +90,18 @@ function Swatch({ item }: { item: Item }) {
 }
 
 export function Legend({ id, label }: { id: LayerId; label: string }) {
+  const estimated = useStore((s) => !!s.status.weather?.note?.includes('satellite'))
   if (id === 'weather')
     return (
-      <div className={styles.rain} role="img" aria-label="Rain key. Radar runs from blue for light rain to red for heavy rain. The fainter satellite estimate runs from green to red.">
-        <span>Light</span>
-        <span className={styles.ramps}>
-          <span className={styles.radar} />
-          <span className={styles.satellite} />
-        </span>
-        <span>Heavy</span>
+      <div className={styles.rains} role="img" aria-label="Rain key. Radar runs from blue for light rain to red for heavy rain. The fainter satellite estimate runs from green to red.">
+        {(estimated ? (['radar', 'satellite'] as const) : (['radar'] as const)).map((kind) => (
+          <div key={kind} className={styles.rain}>
+            <span className={styles.source}>{kind === 'radar' ? 'Radar' : 'Satellite'}</span>
+            <span>Light</span>
+            <span className={styles[kind]} />
+            <span>Heavy</span>
+          </div>
+        ))}
       </div>
     )
   const items = legends[id]

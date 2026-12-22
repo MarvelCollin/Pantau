@@ -1,6 +1,14 @@
+import { niceName } from '../lib/format.ts'
+import { plainPlace } from '../lib/place.ts'
+import { nearestTown } from '../map/towns.ts'
+
 export function isTsunamiRisk(quake: { tsunami?: string }): boolean {
   if (!quake.tsunami) return false
   return /tsunami possible/i.test(quake.tsunami) || (/berpotensi tsunami/i.test(quake.tsunami) && !/tidak/i.test(quake.tsunami))
+}
+
+export function reportPlace(r: { city?: string; lon: number; lat: number }): string {
+  return r.city ? niceName(plainPlace(r.city)) : `the ${nearestTown([r.lon, r.lat]).name} area`
 }
 
 export function hotspotKey(h: readonly [number, number, unknown, unknown, number, ...unknown[]]): string {

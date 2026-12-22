@@ -8,10 +8,12 @@ export function zoneAt(lon: number, lat: number): Zone {
     return lon < 125.65 ? 'WITA' : 'WIT'
   }
   if (lat > 2.7) return lon < 114.3 ? 'WIB' : 'WITA'
+  if (lat > 1.9 && lon < 126.9) return lon < 114.3 ? 'WIB' : 'WITA'
   if (lon >= 125.35) return 'WIT'
   if (lon >= 124.2 && lat < 0) return 'WIT'
   if (lat < -4.2) return lon < 115.9 ? 'WIB' : 'WITA'
   if (lat < -2.3) return lon < 114.45 ? 'WIB' : 'WITA'
+  if (lat < -1.6) return lon < 115.25 ? 'WIB' : 'WITA'
   if (lat < 0) return lon < 115.4 ? 'WIB' : 'WITA'
   return lon < 114.3 ? 'WIB' : 'WITA'
 }

@@ -132,7 +132,7 @@ function Player({ id, title, online, image, page, stream: direct, onFailedChange
           </span>
         )}
       </div>
-      {ready && <figcaption className={styles.caption}>{stream?.kind === 'image' ? 'Picture, refreshed every minute' : 'Live video, without sound'}</figcaption>}
+      {ready && <figcaption className={styles.caption}>{stream?.kind === 'image' ? 'Picture, a few minutes old at most' : 'Live video, without sound'}</figcaption>}
     </figure>
   )
 }

@@ -8,18 +8,23 @@ export interface ViewItem {
   layer: LayerId
   id: string
   title: string
+  level?: number
+  weight: number
+}
+
+export interface ViewGroup {
+  layer: LayerId
+  items: ViewItem[]
 }
 
 const RANK: LayerId[] = ['quakes', 'volcanoes', 'smoke', 'karhutla', 'reports', 'air', 'flights', 'ships', 'satellites', 'fires', 'firecrews', 'cameras']
-const PER_LAYER = 6
 
-export function itemsInView(map: MapLibre): ViewItem[] {
+export function groupsInView(map: MapLibre): ViewGroup[] {
   const ids = [...interactiveLayers.keys()].filter((id) => map.getLayer(id))
   if (ids.length === 0) return []
   const canvas = map.getCanvas()
   const open = openRect({ width: canvas.clientWidth, height: canvas.clientHeight }, camera.currentInsets)
   const seen = new Map<string, ViewItem>()
-  const counts = new Map<LayerId, number>()
   const found = map.queryRenderedFeatures(
     [
       [open.left, open.top],
@@ -32,9 +37,9 @@ export function itemsInView(map: MapLibre): ViewItem[] {
     const id = f.properties?.id
     if (!layer || id === undefined) continue
     const key = `${layer}:${id}`
-    if (seen.has(key) || (counts.get(layer) ?? 0) >= PER_LAYER) continue
-    counts.set(layer, (counts.get(layer) ?? 0) + 1)
-    seen.set(key, { layer, id: String(id), title: String(f.properties?.title ?? id) })
+    if (seen.has(key)) continue
+    seen.set(key, { layer, id: String(id), title: String(f.properties?.title ?? id), level: f.properties?.level, weight: Number(f.properties?.weight ?? f.properties?.rank ?? f.properties?.frp ?? 0) })
   }
-  return [...seen.values()].sort((a, b) => RANK.indexOf(a.layer) - RANK.indexOf(b.layer))
+  const items = [...seen.values()].sort((a, b) => b.weight - a.weight)
+  return RANK.map((layer) => ({ layer, items: items.filter((i) => i.layer === layer) })).filter((g) => g.items.length > 0)
 }

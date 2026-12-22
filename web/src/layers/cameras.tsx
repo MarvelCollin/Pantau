@@ -90,6 +90,8 @@ function CamerasLayer() {
   return null
 }
 
+const NEAR_KM = 50
+
 function CameraDetail({ id }: { id: string }) {
   const { data } = useCameras()
   const [failed, setFailed] = useState(false)
@@ -98,6 +100,7 @@ function CameraDetail({ id }: { id: string }) {
   const near = (data?.items ?? [])
     .filter((o) => o.id !== c.id && o.online)
     .map((o) => ({ o, km: distanceKm([o.lon, o.lat], [c.lon, c.lat]) }))
+    .filter(({ km }) => km <= NEAR_KM)
     .sort((a, b) => a.km - b.km)
     .slice(0, 5)
 

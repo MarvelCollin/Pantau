@@ -47,8 +47,8 @@ export class AircraftBook {
   private readonly seenEnvelopes = new WeakSet<object>()
   version = 0
 
-  ingest(envelope: Envelope<Flight[]>, now: number) {
-    if (this.seenEnvelopes.has(envelope)) return
+  ingest(envelope: Envelope<Flight[]>, now: number): boolean {
+    if (this.seenEnvelopes.has(envelope)) return false
     this.seenEnvelopes.add(envelope)
     for (const flight of envelope.items) {
       const at = flight.fixAt ?? envelope.fetchedAt - flight.seen * 1000
@@ -63,6 +63,7 @@ export class AircraftBook {
     for (const [hex, entry] of this.entries) if (now - entry.heard > FORGET_MS) this.entries.delete(hex)
     this.version++
     for (const listener of this.listeners) listener()
+    return true
   }
 
   live(now: number): Aircraft[] {

@@ -40,7 +40,10 @@ export const useTimeline = create<Timeline>((set, get) => ({
     if (track) next[id] = track
     else delete next[id]
     if (track) {
-      set({ tracks: next, active: active && tracks[id] ? active : id, playing: tracks[id] ? playing : false })
+      const before = tracks[id]
+      const held = positions[id]
+      const moved = before && held !== undefined && !track.smooth ? track.times.indexOf(before.times[Math.round(held)]) : -1
+      set({ positions: before && held !== undefined && !track.smooth ? { ...positions, [id]: moved >= 0 ? moved : 0 } : positions, tracks: next, active: active && tracks[id] ? active : id, playing: tracks[id] ? playing : false })
       return
     }
     const left = (Object.keys(next) as TrackId[])[0] ?? null

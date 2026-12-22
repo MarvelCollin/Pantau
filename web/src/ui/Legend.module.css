@@ -19,6 +19,16 @@
   background: linear-gradient(90deg, rgb(146 122 90 / 0.3), rgb(124 58 40 / 0.75));
 }
 
+.rains {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.source {
+  width: 58px;
+}
+
 .rain {
   display: flex;
   align-items: center;
@@ -27,15 +37,9 @@
   color: var(--muted);
 }
 
-.ramps {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .radar,
 .satellite {
+  flex: 1;
   height: 7px;
   border-radius: 3px;
 }

@@ -34,7 +34,9 @@ function usePlayback() {
       const state = useTimeline.getState()
       const live = state.tracks[active]
       if (!live || document.visibilityState !== 'visible') return
-      if (at >= live.times.length - 1) {
+      const end = live.times.length - 1
+      if (at >= end) {
+        if (state.positions[active] !== end) state.seek(active, end)
         heldSince ||= now
         if (now - heldSince < HOLD_MS) return
         heldSince = 0

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { serverClock } from '../motion/clock'
+import { nearestTown } from '../map/towns'
 import type { Feature } from 'geojson'
 import type { OMMJsonObject } from 'satellite.js'
 import { getJson } from '../lib/api'
@@ -92,7 +94,7 @@ function SatellitesLayer() {
       if (p.id !== selected) continue
       features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'ring' } })
       if (live.path?.id !== selected) continue
-      const now = Date.now()
+      const now = serverClock.now()
       const past = live.path.points.filter((q) => q.t < now).map((q): LonLat => [q.lon, q.lat])
       const next = live.path.points.filter((q) => q.t > now).map((q): LonLat => [q.lon, q.lat])
       const before = unwrap([at, ...past.reverse()])
@@ -132,7 +134,7 @@ function SatellitesLayer() {
 
   useEffect(() => {
     if (!on || !selected || !items) return
-    const ask = () => worker.current?.postMessage({ type: 'track', id: selected, time: Date.now() } satisfies WorkerIn)
+    const ask = () => worker.current?.postMessage({ type: 'track', id: selected, time: serverClock.now() } satisfies WorkerIn)
     ask()
     const timer = setInterval(ask, TRACK_EVERY_MS)
     return () => clearInterval(timer)
@@ -180,6 +182,11 @@ function orbitOf(o: OMMJsonObject) {
   }
 }
 
+function overWhat(lon: number, lat: number): string {
+  const town = nearestTown([lon, lat])
+  return town.km < 1500 ? `${formatNumber(Math.round(town.km))} km from ${town.name}, ` : ''
+}
+
 function SatelliteDetail({ id }: { id: string }) {
   useNow(1000)
   const { data } = useElements(true)
@@ -201,8 +208,8 @@ function SatelliteDetail({ id }: { id: string }) {
       <Prose>The solid line is where it was in the last 45 minutes. The dotted line is where it goes in the next hour and a half.</Prose>
       <Facts
         rows={[
-          ['Now above', p ? <span className="num">{formatCoord(p.lat, p.lon)}</span> : undefined],
-          ['Orbit', <span className="num">{formatNumber(Math.round(orbit.low))} to {formatNumber(Math.round(orbit.high))} km high, tilted {orbit.tilt.toFixed(1)}°</span>],
+          ['Now above', p ? <span className="num">{overWhat(p.lon, p.lat)}{formatCoord(p.lat, p.lon)}</span> : undefined],
+          ['Orbit', <span className="num">about {formatNumber(Math.round((orbit.low + orbit.high) / 20) * 10)} km above the equator, tilted {orbit.tilt.toFixed(1)}°</span>],
           ['Catalog number', id],
         ]}
       />

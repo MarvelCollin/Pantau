@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { useNow } from '../lib/useNow'
 import type { Feature, FeatureCollection } from 'geojson'
 import type { CanvasSource } from 'maplibre-gl'
 import { Play } from '@phosphor-icons/react'
@@ -114,6 +115,7 @@ function SmokeLayer() {
   const query = useSmoke(on)
   const palette = usePalette()
   const payload = query.data?.items
+  const tick = useNow(5 * 60_000)
   const track = useTimeline((s) => s.tracks.smoke)
   const position = useTimeline((s) => s.positions.smoke)
   const hour = track ? Math.round(positionOf(track, position) * 20) / 20 : 0
@@ -130,7 +132,7 @@ function SmokeLayer() {
       stepsPerSecond: 2,
       credit: 'Forecast, Open-Meteo and CAMS',
     })
-  }, [on, payload])
+  }, [on, payload, tick])
 
   useEffect(() => {
     if (!on) return
@@ -220,7 +222,7 @@ function SmokeDetail({ id }: { id: string }) {
       <Lead
         value={formatNumber(Math.round(travelled))}
         unit={`km ${compass(bearing(p.path[0], end))}`}
-        label={`in the next ${p.path.length - 1} hours, carried at about ${Math.round(p.transportKmh)} km/h`}
+        label={`in the next ${p.path.length - 1} hours, in a straight line`}
       />
       <Actions>
         <ActionButton
@@ -242,7 +244,7 @@ function SmokeDetail({ id }: { id: string }) {
       <Section title="At the fires now">
         <Facts
           rows={[
-            ['Wind', cell ? `${Math.round(cell[2] * 3.6)} km/h from the ${compass(cell[3])}` : undefined],
+            ['Wind near the ground', cell ? `${Math.round(cell[2] * 3.6)} km/h from the ${compass(cell[3])}` : undefined],
             ['Smoke in the air', pm >= 0 ? `${pmWord(pm)}, PM2.5 ${Math.round(pm)} µg/m³` : undefined],
             ['High confidence', `${formatNumber(p.high)} of ${formatNumber(p.hotspots)} hotspots`],
             ['Location', <span className="num">{formatCoord(p.lat, p.lon)}</span>],

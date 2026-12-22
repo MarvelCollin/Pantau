@@ -72,6 +72,7 @@ function shipName(s: Ship): string {
 }
 
 function stateOf(s: Ship): string {
+  if (speedOf(s) === undefined && s.status === undefined) return 'Speed not sent'
   if (!isMoving(s) && (speedOf(s) ?? 0) <= MOVING_KN) return s.status === 1 || s.status === 5 ? statusNames[s.status] : 'Not moving'
   return s.status !== undefined ? (statusNames[s.status] ?? 'Under way') : 'Under way'
 }

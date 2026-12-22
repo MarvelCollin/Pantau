@@ -2,7 +2,7 @@ import type { Map as MapLibre } from 'maplibre-gl'
 import { cssVar } from '../theme'
 import { shapes, type Shape } from './shapes'
 
-const RATIO = 3
+const RATIO = Math.min(devicePixelRatio, 2) * 1.2
 const BOX = 30
 const RING = 52
 
@@ -18,13 +18,14 @@ const tones: [Shape[], Record<string, Tone>][] = [
   [['flag', 'check', 'drop'], { crew: '--c-firecrews' }],
   [['arrow'], { smoke: '--c-smoke' }],
   [['airport'], { route: '--ink' }],
+  [['tile'], { good: '--lvl-1', moderate: '--air-moderate', unhealthy: '--lvl-3', very_unhealthy: '--lvl-4', hazardous: '--air-hazardous', none: '--muted' }],
   [['pin'], { pin: '--action' }],
 ]
 
 function canvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const el = document.createElement('canvas')
-  el.width = size * RATIO
-  el.height = size * RATIO
+  el.width = Math.round(size * RATIO)
+  el.height = Math.round(size * RATIO)
   const ctx = el.getContext('2d', { willReadFrequently: true })!
   ctx.scale(RATIO, RATIO)
   ctx.lineJoin = 'round'
@@ -36,10 +37,10 @@ function marker(shape: Shape, fill: string, line: string, edge: string): ImageDa
   ctx.translate((BOX - 24) / 2, (BOX - 24) / 2)
   const path = new Path2D(shapes[shape])
   ctx.strokeStyle = edge
-  ctx.lineWidth = 5
+  ctx.lineWidth = 4.4
   ctx.stroke(path)
   ctx.strokeStyle = line
-  ctx.lineWidth = 3
+  ctx.lineWidth = 2.8
   ctx.stroke(path)
   ctx.fillStyle = fill
   ctx.fill(path, 'evenodd')

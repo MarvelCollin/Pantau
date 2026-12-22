@@ -83,6 +83,12 @@
   text-align: center;
 }
 
+@media (hover: none) {
+  .field kbd {
+    display: none;
+  }
+}
+
 .body {
   position: relative;
   min-height: 0;

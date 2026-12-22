@@ -22,6 +22,7 @@ export type Selection = ItemSelection | { kind: 'point'; lat: number; lon: numbe
 
 export interface Pick extends ItemSelection {
   title: string
+  level?: number
 }
 
 export interface ViewState {
@@ -160,8 +161,11 @@ function swap(page: Page, url: string) {
   history.replaceState({ ...entry(), pantau: page } satisfies Entry, '', url)
 }
 
+let closing = false
+
 function toBase(url: string) {
   const { depth } = entry()
+  closing = depth > 0
   history.replaceState(entry(), '', url)
   if (depth > 0) history.go(-depth)
 }
@@ -208,7 +212,8 @@ export const useStore = create<Store>((set, get) => ({
     const { selection } = get()
     const keep = selection?.kind === 'item' && !enabled.includes(selection.layer) ? null : selection
     set({ enabled, selection: keep, picks: [], ...(keep === selection ? {} : { follow: 'off' }) })
-    writeUrl(enabled, keep)
+    if (selection && !keep) toBase(buildUrl(enabled, null))
+    else writeUrl(enabled, keep)
   },
   toggleLayer: (id) => {
     const { enabled, setLayers } = get()
@@ -291,7 +296,8 @@ darkQuery.addEventListener('change', () => {
 
 window.addEventListener('popstate', () => {
   const state = useStore.getState()
-  const selection = readSelection()
+  const selection = closing ? null : readSelection()
+  closing = false
   const { pantau, depth, view } = entry()
   const enabled = withLayerOf(state.enabled, selection)
   const moved = selectionKey(selection) !== selectionKey(state.selection)

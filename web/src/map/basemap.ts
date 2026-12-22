@@ -62,7 +62,7 @@ const symbolRules: Rule[] = [
     'text-halo-color': ['step', ['zoom'], p.deepHalo, 8, p.waterHalo],
     'text-halo-width': 1.2,
   })],
-  [/^label_overview_country$/, (p) => ({ 'text-color': ['case', ['==', ['get', 'rank'], 1], p.label, p.labelMuted], 'text-halo-color': p.halo, 'text-halo-width': 1.4 })],
+  [/^label_overview_country$/, (p) => ({ 'text-color': ['case', ['==', ['get', 'rank'], 1], p.label, p.labelMuted], 'text-opacity': ['case', ['==', ['get', 'rank'], 1], 1, 0.72], 'text-halo-color': p.halo, 'text-halo-width': 1.4 })],
   [/^(waterway_line_label|highway-name|airport|label_overview_island|label_state|label_other|label_country)/, (p) => ({ 'text-color': p.labelMuted, 'text-halo-color': p.halo, 'text-halo-width': 1.4 })],
   [/^label_/, (p) => ({ 'text-color': p.label, 'text-halo-color': p.halo, 'text-halo-width': 1.4 })],
 ]
@@ -132,8 +132,15 @@ function restyleLabel(layer: LayerSpecification): LayerSpecification {
   delete layout['text-transform']
   if (/^water_name/.test(layer.id)) layout['text-font'] = ['Noto Sans Italic']
   if (/^label_(city|overview_city|country|overview_country)/.test(layer.id)) layout['text-font'] = ['Noto Sans Bold']
-  if (layer.id === 'label_overview_country') layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 2, 12, 5, 15]
+  if (layer.id === 'label_overview_country') layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 2, ['case', ['==', ['get', 'rank'], 1], 14, 11], 5, ['case', ['==', ['get', 'rank'], 1], 17, 14]]
   if (layer.id === 'label_overview_city') layout['text-size'] = 12.5
+  if (/^label_(overview_city|city|town)/.test(layer.id)) {
+    layout['text-variable-anchor'] = ['top', 'bottom', 'left', 'right']
+    layout['text-radial-offset'] = 0.55
+    layout['text-justify'] = 'auto'
+    delete layout['text-anchor']
+    delete layout['text-offset']
+  }
   if (layer.id === 'label_overview_island') layout['text-size'] = 13
   if (layer.id === 'water_name_overview') layout['text-size'] = 13
   const next = { ...layer, layout } as LayerSpecification & { filter?: unknown }

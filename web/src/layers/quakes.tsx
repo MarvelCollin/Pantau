@@ -3,6 +3,7 @@ import type { FeatureCollection } from 'geojson'
 import { useEnvelope } from './useStaticLayer'
 import { formatAgo, formatCoord } from '../lib/format'
 import { distanceKm, type LonLat } from '../lib/geo'
+import { feltGroups, plainPlace } from '../lib/place'
 import { dateAt, zoneAt } from '../lib/time'
 import { dotLayers, labelPaint } from '../map/marks'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
@@ -13,6 +14,7 @@ import { DetailHeader, ExternalLink, Facts, Gone, Lead, Notice, Photo, Section, 
 import { Nearby } from '../ui/Nearby'
 import { isTsunamiRisk } from './facts'
 import { useLayerStatus } from './useLayerStatus'
+import styles from './quakes.module.css'
 
 export interface Quake {
   id: string
@@ -46,6 +48,13 @@ function depthWord(km: number): string {
   return 'very deep, so shaking is weak at the surface'
 }
 
+const LISTED = 6
+
+function listed(places: string[]): string {
+  if (places.length <= LISTED) return places.join(', ')
+  return `${places.slice(0, LISTED).join(', ')} and ${places.length - LISTED} more`
+}
+
 function QuakesLayer() {
   const on = useLayerOn('quakes')
   const query = useQuakes(on)
@@ -63,7 +72,7 @@ function QuakesLayer() {
         .map((q) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [q.lon, q.lat] },
-          properties: { id: q.id, mag: q.mag, recent: now - q.time < DAY_MS ? 1 : 0, ring: q.mag >= 6 ? 1 + (q.mag - 5.5) * 0.25 : 1, title: `M ${q.mag.toFixed(1)}, ${q.place}` },
+          properties: { id: q.id, mag: q.mag, recent: now - q.time < DAY_MS ? 1 : 0, weight: q.mag, ring: q.mag >= 6 ? 1 + (q.mag - 5.5) * 0.25 : 1, title: `M ${q.mag.toFixed(1)}, ${plainPlace(q.place)}` },
         })),
     }
   }, [items])
@@ -88,7 +97,7 @@ function QuakesLayer() {
           'text-field': ['number-format', ['get', 'mag'], { 'min-fraction-digits': 1, 'max-fraction-digits': 1 }],
           'text-font': ['Noto Sans Bold'],
           'text-size': 13,
-          'text-offset': ['case', ['==', ['to-string', ['get', 'id']], selected ?? ''], ['literal', [0, 2]], ['>=', ['get', 'mag'], 6.5], ['literal', [0, 1.5]], ['literal', [0, 0.9]]],
+          'text-offset': ['case', ['==', ['to-string', ['get', 'id']], selected ?? ''], ['case', ['>=', ['get', 'mag'], 6.5], ['literal', [0, 2.7]], ['literal', [0, 2]]], ['>=', ['get', 'mag'], 6.5], ['literal', [0, 1.5]], ['literal', [0, 0.9]]],
           'text-anchor': 'top',
         },
         paint: labelPaint(palette),
@@ -115,6 +124,7 @@ function QuakeDetail({ id }: { id: string }) {
   const q = data?.items.find((i) => i.id === id)
   if (!q) return <Gone layer="quakes" loading={data ? false : undefined} />
   const here: LonLat = [q.lon, q.lat]
+  const felt = feltGroups(q.felt)
   const near = (data?.items ?? [])
     .map((o) => ({ o, km: distanceKm([o.lon, o.lat], here) }))
     .filter(({ o, km }) => o.id !== q.id && km <= 150)
@@ -122,13 +132,25 @@ function QuakeDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="quakes" title={q.place} subtitle={`${formatAgo(q.time)}, ${dateAt(q.time, zoneAt(q.lon, q.lat))}`} />
+      <DetailHeader layer="quakes" title={plainPlace(q.place)} subtitle={`${formatAgo(q.time)}, ${dateAt(q.time, zoneAt(q.lon, q.lat))}`} />
       <StaleNote layer="quakes" />
       <Lead value={`M ${q.mag.toFixed(1)}`} label={`${Math.round(q.depthKm)} km deep, ${depthWord(q.depthKm)}`} />
       {q.tsunami && (isTsunamiRisk(q) ? <Notice tone="danger">{q.tsunami}</Notice> : <p>{q.tsunami}</p>)}
+      {felt.length > 0 && (
+        <Section title="Who felt it">
+          <ul className={styles.felt}>
+            {felt.map((g) => (
+              <li key={g.scale}>
+                <strong>{listed(g.places)}</strong>
+                <span>{`${g.words} (${g.scale})`}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <Facts
         rows={[
-          ['Felt in', q.felt],
+          ['Felt in', felt.length > 0 ? undefined : q.felt],
           ['Location', <span className="num">{formatCoord(q.lat, q.lon)}</span>],
           ['Reported by', q.source],
         ]}
@@ -137,7 +159,7 @@ function QuakeDetail({ id }: { id: string }) {
       <Nearby
         title="Also within 150 km"
         layer="quakes"
-        items={near.map(({ o, km }) => ({ id: o.id, label: `M ${o.mag.toFixed(1)}, ${o.place}`, sub: `${formatAgo(o.time)}, ${Math.round(km)} km from this one` }))}
+        items={near.map(({ o, km }) => ({ id: o.id, label: `M ${o.mag.toFixed(1)}, ${plainPlace(o.place)}`, sub: `${formatAgo(o.time)}, ${Math.round(km)} km from this one` }))}
       />
       <Section>
         {q.url ? (

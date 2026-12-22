@@ -3,7 +3,9 @@ import { useState } from 'react'
 import { refreshLayer } from '../layers/refresh'
 import { layerInfo, layers } from '../layers/registry'
 import { matchingView } from '../layers/views'
-import { formatAgo } from '../lib/format'
+import { formatAgo, plural } from '../lib/format'
+import { INDONESIA, camera } from '../map/camera'
+import { leadFor, viewTitles } from '../now/leads'
 import { storiesFor, URGENT, type Story } from '../now/stories'
 import { useNews, type News } from '../now/useNews'
 import { useStore } from '../state/store'
@@ -11,6 +13,7 @@ import { LayerRow } from '../ui/LayerRow'
 import { ListRow } from '../ui/ListRow'
 import { LayerMark, Mark } from '../ui/Mark'
 import { ViewChips } from '../ui/ViewChips'
+import { AirportFlights } from './AirportFlights'
 import { InView } from './InView'
 import styles from './Home.module.css'
 
@@ -78,24 +81,38 @@ export function Home() {
   const enabled = useStore((s) => s.enabled)
   const open = useStore((s) => s.open)
   const [all, setAll] = useState(false)
+  const status = useStore((s) => s.status)
+  const airport = useStore((s) => s.airportFilter !== null && s.enabled.includes('flights'))
   const view = matchingView(enabled)
   const ordered = view && view !== 'overview' ? storiesFor(news.stories, enabled) : news.stories
-  const room = view === 'overview' ? SHOWN : Math.min(SHOWN, Math.max(1, ordered.filter((s) => s.weight >= URGENT || enabled.includes(s.layer)).length))
-  const rest = ordered.slice(1)
-  const shown = all ? rest : rest.slice(0, room - 1)
+  const lead = view && ordered.length === 0 ? leadFor(view, status) : undefined
+  const other = news.stories.filter((s) => !ordered.includes(s))
+  const rest = [...ordered.slice(1), ...other]
+  const shown = all ? rest : rest.slice(0, Math.min(SHOWN, ordered.length || 1) - 1)
+  const plain = !lead && view !== null && view !== 'overview' && view !== 'earth' && ordered.length === 0 && !news.waiting
 
   return (
     <div className={styles.home}>
       <div data-peek className={styles.top}>
         <ViewChips />
-        <section aria-labelledby="now-title">
+        {airport && <AirportFlights />}
+        <section aria-labelledby="now-title" hidden={airport}>
           <h2 id="now-title" className={styles.heading} data-first>
-            In Indonesia now
+            {viewTitles[view ?? 'overview']}
           </h2>
-          <FirstStory news={news} first={ordered[0]} />
+          {lead ? (
+            <ListRow mark={<LayerMark id={lead.layer} size={30} />} title={lead.title} sub={lead.sub} onClick={() => camera.fit(INDONESIA)} />
+          ) : plain ? (
+            <div className={styles.waiting} role="status" aria-label="Loading">
+              <span className="skeleton" />
+              <span className="skeleton" />
+            </div>
+          ) : (
+            <FirstStory news={news} first={ordered[0]} />
+          )}
         </section>
       </div>
-      {shown.length > 0 && (
+      {!airport && shown.length > 0 && (
         <ul className={styles.stories} aria-label="More news">
           {shown.map((s) => (
             <li key={s.key}>
@@ -104,12 +121,12 @@ export function Home() {
           ))}
         </ul>
       )}
-      {!all && rest.length > shown.length && (
+      {!airport && !all && rest.length > shown.length && (
         <button type="button" className={styles.more} onClick={() => setAll(true)}>
-          Show {rest.length - shown.length} more
+          {other.length === rest.length ? `Show ${plural(rest.length, 'story', 'stories')} from elsewhere` : `Show ${rest.length - shown.length} more`}
         </button>
       )}
-      {news.failed.length > 0 && ordered.length > 0 && <Failed news={news} />}
+      {!airport && news.failed.length > 0 && (ordered.length > 0 || lead) && <Failed news={news} />}
       <section aria-labelledby="map-title" className={styles.block}>
         <h2 id="map-title" className={styles.heading}>
           On the map
@@ -119,7 +136,7 @@ export function Home() {
           {layers
             .filter((l) => enabled.includes(l.id))
             .map((l) => (
-              <LayerRow key={l.id} info={layerInfo(l.id)} />
+              <LayerRow key={l.id} info={layerInfo(l.id)} quiet={news.failed.some((f) => f.layer === l.id)} />
             ))}
         </ul>
         <button type="button" className={styles.link} onClick={() => open('layers')}>
