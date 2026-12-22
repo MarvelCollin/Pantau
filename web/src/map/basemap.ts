@@ -37,6 +37,7 @@ const rules: Rule[] = [
     'hillshade-exaggeration': fade(6, 8, p.shadeStrength),
   })],
   [/^water$/, (p) => ({ 'fill-color': p.shelf, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 7, 0, 9, 0.75, 11, 1] })],
+  [/^shore$/, (p) => ({ 'line-color': p.shore })],
   [/^residential$/, (p) => ({ 'fill-color': p.built })],
   [/^river$/, (p) => ({ 'line-color': p.shelf })],
   [/^overview-borders$/, (p) => ({ 'line-color': p.boundary, 'line-opacity': 0.75 })],
@@ -106,6 +107,15 @@ const groundLayers: LayerSpecification[] = [
 ]
 
 const smallRoads: LayerSpecification[] = [
+  {
+    id: 'shore',
+    type: 'line',
+    source: 'openmaptiles',
+    'source-layer': 'water',
+    minzoom: 6,
+    filter: ['==', ['get', 'class'], 'ocean'],
+    paint: { 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.6, 9, 1, 12, 0.8], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0, 7, 0.75, 10, 0.55, 13, 0] },
+  },
   {
     id: 'river',
     type: 'line',

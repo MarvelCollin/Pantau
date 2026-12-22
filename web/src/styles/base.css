@@ -173,7 +173,7 @@ a {
 .shell {
   position: absolute;
   inset: 0;
-  background: var(--map-water);
+  background: var(--space);
 }
 
 .shell-panel {

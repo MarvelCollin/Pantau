@@ -5,6 +5,7 @@ export interface BasemapPalette {
   space: string
   water: string
   shelf: string
+  shore: string
   land: string
   built: string
   building: string
@@ -30,6 +31,7 @@ export const basemapPalettes: Record<ThemeName, BasemapPalette> = {
     space: '#dfe9ea',
     water: '#8fb6c0',
     shelf: '#bfdad8',
+    shore: '#5f8a90',
     land: '#ced6bc',
     built: '#dcdccb',
     building: '#e9e6d9',
@@ -53,6 +55,7 @@ export const basemapPalettes: Record<ThemeName, BasemapPalette> = {
     space: '#060f13',
     water: '#0f2a32',
     shelf: '#183a44',
+    shore: '#6f97a0',
     land: '#29372f',
     built: '#34423a',
     building: '#3d4b42',
