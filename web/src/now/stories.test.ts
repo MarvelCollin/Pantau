@@ -94,3 +94,10 @@ test('a higher alert level leads a lower one that is erupting', () => {
   const stories = pickStories({ now, volcanoes: [volcano({ code: 'two', level: 2, erupting: true }), volcano({ code: 'three', level: 3 })] })
   assert.deepEqual(stories.map((s) => s.id), ['three', 'two'])
 })
+
+test('a big quake fades slowly and stays above a smaller, slightly fresher one', () => {
+  const weigh = (mag: number, hours: number) => pickStories({ now, quakes: [quake({ mag, time: now - hours * 3600_000 })] })[0].weight
+  assert.ok(weigh(7.5, 6.1) > weigh(6.5, 5.9))
+  assert.ok(weigh(7, 5.9) - weigh(7, 6.1) < 2)
+  assert.ok(weigh(7, 23.9) - weigh(7, 24.1) < 2)
+})

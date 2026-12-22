@@ -16,8 +16,8 @@ import { loadSatellites, SATELLITE_POLICY } from './sources/satellites.js'
 import { aisFeed, loadShips, SHIP_POLICY } from './sources/ships.js'
 
 const cellQuery = z.object({
-  lat: z.string().min(1).pipe(z.coerce.number<string>().min(-85).max(85)),
-  lon: z.string().min(1).pipe(z.coerce.number<string>().min(-180).max(180)),
+  lat: z.string().trim().min(1).pipe(z.coerce.number<string>().min(-85).max(85)),
+  lon: z.string().trim().min(1).pipe(z.coerce.number<string>().min(-180).max(180)),
 })
 
 export function registerRoutes(app: Hono) {

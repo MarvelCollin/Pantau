@@ -36,16 +36,19 @@ export function leadFor(view: ViewId, status: Statuses, online = true): Lead | u
     if (dead(flights)) return { layer: 'flights', title: 'Planes cannot be shown right now', sub: 'The source is not answering' }
     if (flights?.count === undefined) return undefined
     const above = count('satellites')
+    if (flights.count === 0) return { layer: 'flights', title: 'No planes on this part of the map', sub: 'Zoom out or move the map to find some' }
     return { layer: 'flights', title: `${plural(flights.count, 'plane')} on this map`, sub: !above ? 'Pick one to see where it goes' : `${plural(above, 'bright satellite')} above it, pick one to see where it goes` }
   }
   if (view === 'sea') {
     if (dead(ships)) return { layer: 'ships', title: 'Ships cannot be shown right now', sub: 'The source is not answering, the sea is not empty' }
     if (ships?.count === undefined) return undefined
+    if (ships.count === 0) return { layer: 'ships', title: 'No ships heard right now', sub: 'Only ships near a listening station are heard, the sea is not empty' }
     return { layer: 'ships', title: `${plural(ships.count, 'ship')} heard near the coast`, sub: 'In the last 45 minutes, ships far out are not heard' }
   }
   if (view === 'cameras') {
     if (dead(cameras)) return { layer: 'cameras', title: 'Road cameras cannot be shown right now', sub: 'The source is not answering' }
     if (cameras?.count === undefined) return undefined
+    if (cameras.count === 0) return { layer: 'cameras', title: 'No road camera is working right now', sub: 'They come back by themselves' }
     return { layer: 'cameras', title: `${plural(cameras.count, 'road camera')} working`, sub: 'Yogyakarta, national roads and Singapore' }
   }
   if (view === 'fire') {

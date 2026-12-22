@@ -54,6 +54,16 @@ const STRENGTH: [level: number, words: string][] = [
   [1, 'Barely felt'],
 ]
 
+const RANGES: Record<string, string> = {
+  '7-8': 'Strong, some buildings damaged',
+  '6-7': 'Everyone felt it, some walls cracked',
+  '5-6': 'Nearly everyone felt it, some light damage',
+  '4-5': 'Felt by many, some people woke up',
+  '3-4': 'Felt indoors, by many in some places',
+  '2-3': 'Felt by some people indoors',
+  '1-2': 'Barely felt, only by a few people',
+}
+
 const ROMAN: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 8, X: 8, XI: 8, XII: 8 }
 
 export interface FeltGroup {
@@ -64,16 +74,22 @@ export interface FeltGroup {
 
 export function feltGroups(text: string | undefined): FeltGroup[] {
   if (!text) return []
-  const groups = new Map<number, { scale: string; places: string[] }>()
+  const groups = new Map<string, { low: number; high: number; scale: string; places: string[] }>()
   for (const part of text.split(/[,;]\s*/)) {
     const match = /^([IVX]+)(?:\s*-\s*([IVX]+))?(?:\s*MMI)?\s+(.+)$/.exec(part.trim())
-    const level = match && ROMAN[match[2] ?? match[1]]
-    if (!match || !level) return []
-    const group = groups.get(level) ?? { scale: match[2] ?? match[1], places: [] }
+    if (!match) return []
+    const ends = [ROMAN[match[1]], ROMAN[match[2] ?? match[1]]]
+    if (!ends[0] || !ends[1]) return []
+    const [low, high] = ends.sort((a, b) => a - b)
+    const scale = match[2] && match[2] !== match[1] ? `${match[1]} to ${match[2]}` : match[1]
+    const group = groups.get(scale) ?? { low, high, scale, places: [] }
     group.places.push(plainPlace(match[3]))
-    groups.set(level, group)
+    groups.set(scale, group)
   }
-  return [...groups.entries()].sort(([a], [b]) => b - a).map(([level, g]) => ({ ...g, words: STRENGTH.find(([at]) => at === level)![1] }))
+  const wordsFor = (level: number) => STRENGTH.find(([at]) => at === level)![1]
+  return [...groups.values()]
+    .sort((a, b) => b.high - a.high || b.low - a.low)
+    .map(({ low, high, scale, places }) => ({ scale, places, words: RANGES[`${low}-${high}`] ?? wordsFor(high) }))
 }
 
 export function distancesIn(advice: string | undefined): number[] {

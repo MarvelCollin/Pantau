@@ -64,3 +64,8 @@ test('an arrival in Indonesia is told in the time of that airport', () => {
   assert.equal(arrivalZone({ ...denpasar, country: 'Indonesia' }, 'WIB'), 'WITA')
   assert.equal(arrivalZone({ country: 'SG', lon: 103.99, lat: 1.36 }, 'WIB'), 'WIB')
 })
+
+test('the start of the descent does not cut minutes off the arrival', () => {
+  const at = (km: number, vertFpm: number) => minutesLeft({ at: [124.93, 1.55 - km / 111.2], altFt: 30_000, ground: false, speedKt: 440, vertFpm }, leg, 'jet')!
+  assert.ok(Math.abs(at(206, 0) - at(187, -1500)) <= 3)
+})

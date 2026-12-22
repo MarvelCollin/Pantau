@@ -35,6 +35,7 @@ export interface NewsInput {
 const HOUR = 3600_000
 const DAY = 24 * HOUR
 const BIG_QUAKE = 6.5
+const FRESH_HOURS = 6
 const REPEAT_COST = 13
 export const URGENT = 110
 const ISPU_TOP = 500
@@ -55,8 +56,11 @@ function isUnreported(q: Quake, official: Quake[], officialDown: boolean): boole
 }
 
 function quakeWeight(q: Quake, hours: number): number {
-  if (q.mag >= BIG_QUAKE && hours < 6) return 122 + q.mag - hours * 2
-  return 34 + q.mag * 8 - Math.min(hours, 24) * 1.4 + Math.min(0, 24 - hours) * 0.1
+  const usual = 34 + q.mag * 8 - Math.min(hours, 24) * 1.4 + Math.min(0, 24 - hours) * 0.1
+  if (q.mag < BIG_QUAKE || hours >= 24) return usual
+  const fresh = 122 + q.mag - Math.min(hours, FRESH_HOURS) * 2
+  const faded = Math.max(0, hours - FRESH_HOURS) / (24 - FRESH_HOURS)
+  return Math.max(usual, fresh + (usual - fresh) * faded)
 }
 
 function quakeStories(quakes: Quake[], now: number, officialDown: boolean): Story[] {

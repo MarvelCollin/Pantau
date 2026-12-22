@@ -1,9 +1,9 @@
 import { AirplaneLanding, AirplaneTakeoff, X } from '@phosphor-icons/react'
 import { aircraft, planeShape, servesAirport, type Flight } from '../layers/aircraft'
+import { airportNote, groundText } from '../layers/airportList'
 import { airlineName, flightNumber } from '../layers/airlines'
 import { durationText, minutesLeft } from '../layers/arrival'
 import { useAircraftVersion } from '../layers/flights'
-import { plural } from '../lib/format'
 import { useNow } from '../lib/useNow'
 import { useStore } from '../state/store'
 import { ListRow } from '../ui/ListRow'
@@ -27,12 +27,15 @@ export function AirportPage() {
   const filter = useStore((s) => s.airportFilter)
   const select = useStore((s) => s.select)
   const open = useStore((s) => s.open)
+  const feed = useStore((s) => s.status.flights?.state)
   if (!filter) return null
   const rows = aircraft
     .live(now)
     .filter(({ flight }) => servesAirport(flight, filter.code))
     .map(({ flight }) => ({ flight, landing: flight.route?.to.code === filter.code, minutes: minutesTo(flight) }))
-    .sort((a, b) => Number(b.landing) - Number(a.landing) || (a.minutes ?? 1e6) - (b.minutes ?? 1e6))
+    .sort((a, b) => Number(a.flight.ground) - Number(b.flight.ground) || Number(b.landing) - Number(a.landing) || (a.minutes ?? 1e6) - (b.minutes ?? 1e6))
+
+  const parked = rows.filter(({ flight }) => flight.ground).length
 
   return (
     <>
@@ -46,7 +49,7 @@ export function AirportPage() {
           </button>
         </header>
         <UrgentNews />
-        <p className={styles.note}>{rows.length === 0 ? 'No plane to or from here is in the air near Indonesia right now.' : `${plural(rows.length, 'plane')} in the air to or from here.`}</p>
+        <p className={styles.note}>{airportNote(rows.length - parked, parked, feed)}</p>
       </div>
       <ul>
         {rows.map(({ flight: f, landing, minutes }) => (
@@ -54,7 +57,7 @@ export function AirportPage() {
             <ListRow
               mark={landing ? <AirplaneLanding size={26} weight="fill" aria-hidden="true" /> : <AirplaneTakeoff size={26} weight="fill" aria-hidden="true" />}
               title={[flightNumber(f.callsign) ?? f.callsign ?? f.hex.toUpperCase(), landing ? `from ${f.route?.from.city}` : `to ${f.route?.to.city}`].join(' ')}
-              sub={[f.callsign ? airlineName(f.callsign) : undefined, landing ? landingText(minutes) : undefined].filter(Boolean).join(', ') || undefined}
+              sub={[f.callsign ? airlineName(f.callsign) : undefined, f.ground ? groundText(f, filter.code) : landing ? landingText(minutes) : undefined].filter(Boolean).join(', ') || undefined}
               onClick={() => select({ kind: 'item', layer: 'flights', id: f.hex }, -1)}
             />
           </li>
