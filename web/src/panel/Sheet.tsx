@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
 import { camera } from '../map/camera'
 import { useStore, type Detent } from '../state/store'
+import { useTimeline } from '../time/timeline'
 import { flingTarget, sheetStops, type Stops } from './detents'
 import { setOpenArea } from './usePanel'
 import styles from './Sheet.module.css'
 
 const TOP_GAP = 60
 const SEARCH_SPACE = 68
+const PLAYER_GAP = 12
 const order: Detent[] = ['peek', 'half', 'full']
 
 interface Drag {
@@ -35,7 +37,9 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
   const setDetent = useStore((s) => s.setDetent)
   const hidden = useStore((s) => s.searching)
   const busy = useStore((s) => !!s.selection || s.picks.length > 0)
+  const player = useTimeline((s) => s.height)
   const calm = useRef(false)
+  const painted = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
@@ -70,7 +74,7 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
     (visible: number, moving: boolean) => {
       const el = root.current
       if (!el) return
-      el.dataset.moving = String(moving)
+      el.dataset.moving = String(moving || !painted.current)
       el.style.transform = `translate3d(0, ${stops.full - visible}px, 0)`
     },
     [stops.full],
@@ -80,9 +84,19 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
     place(shown, false)
     const covered = Math.min(shown, stops.half)
     setOpenArea({ left: 0, bottom: covered, top: SEARCH_SPACE + safeTop() })
-    camera.setInsets({ left: 0, right: 0, bottom: covered, top: SEARCH_SPACE + safeTop() }, calm.current && !busy)
+    camera.setInsets({ left: 0, right: 0, bottom: covered + (player ? player + PLAYER_GAP : 0), top: SEARCH_SPACE + safeTop() }, calm.current && !busy)
     calm.current = !busy
-  }, [shown, stops, place, busy])
+  }, [shown, stops, place, busy, player])
+
+  useEffect(() => {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        painted.current = true
+        if (root.current) root.current.dataset.moving = 'false'
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   useEffect(() => {
     body.current?.scrollTo({ top: 0 })

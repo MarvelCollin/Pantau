@@ -20,6 +20,7 @@ const TERRAIN_PITCH = 20
 const SLOW_FRAME_MS = 24
 const MAX_PICKS = 8
 const VIEW_EVERY_MS = 1000
+const DOUBLE_TAP_MS = 260
 
 interface Hit extends Pick {
   distance: number
@@ -67,16 +68,20 @@ function touchLike(event: MouseEvent): boolean {
   return (event as PointerEvent).pointerType === 'touch' || matchMedia('(pointer: coarse)').matches
 }
 
+function tapEmpty(lon: number, lat: number) {
+  const { selection, picks, select } = useStore.getState()
+  camera.touched = true
+  if (selection?.kind === 'item' || picks.length > 0) select(null)
+  else select({ kind: 'point', lat, lon })
+}
+
 function handleTap(map: MapLibre, e: MapMouseEvent) {
   const touch = touchLike(e.originalEvent)
   const hits = hitsAt(map, e, touch ? 22 : 9)
   const store = useStore.getState()
   if (hits.length === 0) {
-    if (store.selection?.kind === 'item' || store.picks.length > 0) {
-      store.select(null)
-      useStore.setState({ picks: [] })
-    } else store.select({ kind: 'point', lat: e.lngLat.lat, lon: e.lngLat.wrap().lng })
-    return
+    const { lng, lat } = e.lngLat.wrap()
+    return window.setTimeout(() => tapEmpty(lng, lat), DOUBLE_TAP_MS)
   }
   const near = hits.filter((h) => h.distance <= hits[0].distance + (touch ? 9 : 4))
   if (near.length === 1) store.select({ kind: 'item', layer: near[0].layer, id: near[0].id })
@@ -184,10 +189,18 @@ export function MapView({ children }: { children: ReactNode }) {
     })
     instance.on('mouseout', () => setTooltip(null))
     instance.on('movestart', () => setTooltip(null))
-    instance.on('click', (e: MapMouseEvent) => handleTap(instance, e))
+    let emptyTap: number | undefined
+    instance.on('click', (e: MapMouseEvent) => {
+      clearTimeout(emptyTap)
+      setTooltip(null)
+      emptyTap = handleTap(instance, e)
+    })
+    instance.on('dblclick', () => clearTimeout(emptyTap))
+    instance.on('zoomstart', () => clearTimeout(emptyTap))
 
     return () => {
       clearTimeout(publishTimer)
+      clearTimeout(emptyTap)
       setMap(null)
       camera.detach()
       instance.remove()
@@ -218,6 +231,11 @@ export function MapView({ children }: { children: ReactNode }) {
       },
     })
   }, [map])
+
+  const orbiting = useStore((s) => s.orbiting !== null)
+  useEffect(() => {
+    if (map?.getLayer('selection-ring')) map.setLayoutProperty('selection-ring', 'visibility', orbiting ? 'none' : 'visible')
+  }, [map, orbiting])
 
   const firstTilt = useRef(true)
   useEffect(() => {

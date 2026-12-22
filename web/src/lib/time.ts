@@ -16,6 +16,14 @@ export function zoneAt(lon: number, lat: number): Zone {
   return lon < 114.3 ? 'WIB' : 'WITA'
 }
 
+function readHomeZone(): Zone {
+  const local = Intl.DateTimeFormat().resolvedOptions().timeZone
+  if (/Makassar|Ujung_Pandang/.test(local)) return 'WITA'
+  return local === 'Asia/Jayapura' ? 'WIT' : 'WIB'
+}
+
+export const homeZone: Zone = readHomeZone()
+
 const cache = new Map<string, Intl.DateTimeFormat>()
 
 function formatter(zone: Zone, withDay: boolean): Intl.DateTimeFormat {

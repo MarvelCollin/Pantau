@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AirplaneTilt, Compass, CornersOut, Cube, GpsFix, Minus, Plus, WifiSlash, X } from '@phosphor-icons/react'
+import { AirplaneTilt, Compass, CornersOut, GpsFix, Minus, Plus, WifiSlash, X } from '@phosphor-icons/react'
 import { aircraft } from '../layers/aircraft'
 import { flightNumber } from '../layers/airlines'
 import { useAircraftVersion } from '../layers/flights'
@@ -9,11 +9,13 @@ import { SIDE_PANEL, useMedia } from '../lib/useMedia'
 import { useOnline } from '../lib/useOnline'
 import { INDONESIA, camera } from '../map/camera'
 import { useStore } from '../state/store'
+import { LayerMark } from './Mark'
 import { ScaleBar } from './ScaleBar'
 import { Timeline } from './Timeline'
 import styles from './MapUi.module.css'
 
 const MESSAGE_MS = 6000
+const AWAY_ZOOM = 4.5
 
 function useLocate(say: (text: string) => void) {
   const [busy, setBusy] = useState(false)
@@ -57,6 +59,22 @@ function FollowChip() {
         </span>
       )}
       <button type="button" className={styles.chipEnd} onClick={() => setFollow('off')} aria-label={`Stop following ${name}`}>
+        <X size={18} weight="bold" aria-hidden="true" />
+      </button>
+    </div>
+  )
+}
+
+function OrbitChip() {
+  const name = useStore((s) => s.orbiting)
+  if (!name) return null
+  return (
+    <div className={styles.chip}>
+      <span className={styles.chipMain}>
+        <LayerMark id="volcanoes" size={18} />
+        Circling {name}
+      </span>
+      <button type="button" className={styles.chipEnd} onClick={() => camera.stopOrbit()} aria-label={`Stop circling ${name}`}>
         <X size={18} weight="bold" aria-hidden="true" />
       </button>
     </div>
@@ -115,6 +133,7 @@ export function MapUi() {
   const setTilted = useStore((s) => s.setTilted)
   const bearing = useStore((s) => s.bearing)
   const open = useStore((s) => s.open)
+  const away = useStore((s) => (s.view?.zoom ?? 0) > AWAY_ZOOM)
 
   useEffect(() => {
     if (!message) return
@@ -127,6 +146,7 @@ export function MapUi() {
       <div className={styles.north}>
         <Troubles />
         <FollowChip />
+        <OrbitChip />
         <FilterChip />
         <p role="status" className={message ? `${styles.chip} ${styles.message}` : 'sr-only'}>
           {message}
@@ -144,22 +164,26 @@ export function MapUi() {
           <Timeline />
         </div>
         <div className={styles.buttons} role="group" aria-label="Map controls">
-          {Math.abs(bearing) > 1 && !tilted && (
+          {Math.abs(bearing) > 1 && (
             <button type="button" onClick={() => camera.straighten()} aria-label="Turn north up" title="Turn north up">
               <Compass size={22} weight="bold" aria-hidden="true" style={{ transform: `rotate(${-bearing - 45}deg)` }} />
             </button>
           )}
           <button type="button" onClick={() => setTilted(!tilted)} aria-pressed={tilted} aria-label="3D view" title="3D view">
-            <Cube size={22} weight="bold" aria-hidden="true" />
+            <span className={styles.tilt} aria-hidden="true">
+              3D
+            </span>
           </button>
           <button type="button" onClick={locate} aria-label="Weather where I am" title="Weather where I am" aria-busy={busy} data-busy={busy}>
             <GpsFix size={22} weight="bold" aria-hidden="true" />
           </button>
+          {(side || away) && (
+            <button type="button" onClick={() => camera.fit(INDONESIA)} aria-label="Show all of Indonesia" title="Show all of Indonesia">
+              <CornersOut size={22} weight="bold" aria-hidden="true" />
+            </button>
+          )}
           {side && (
             <>
-              <button type="button" onClick={() => camera.fit(INDONESIA)} aria-label="Show all of Indonesia" title="Show all of Indonesia">
-                <CornersOut size={22} weight="bold" aria-hidden="true" />
-              </button>
               <button type="button" onClick={() => camera.zoomBy(1)} aria-label="Zoom in" title="Zoom in">
                 <Plus size={22} weight="bold" aria-hidden="true" />
               </button>

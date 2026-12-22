@@ -1,13 +1,13 @@
-import { useEffect, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { CaretLeft, CaretRight, ClockCounterClockwise, Pause, Play } from '@phosphor-icons/react'
-import { bareClock, dateAt, zoneAt } from '../lib/time'
+import { bareClock, dateAt, homeZone } from '../lib/time'
 import { REDUCED_MOTION, useMedia } from '../lib/useMedia'
-import { useStore } from '../state/store'
-import { advance, offsetLabel, positionOf, timeOf, useTimeline, type TrackId } from '../time/timeline'
+import { advance, gates, offsetLabel, positionOf, timeOf, useTimeline, type TrackId } from '../time/timeline'
 import styles from './Timeline.module.css'
 
 const EMIT_MS = 50
 const HOLD_MS = 1400
+const WAIT_MS = 2500
 
 function usePlayback() {
   const playing = useTimeline((s) => s.playing)
@@ -25,6 +25,7 @@ function usePlayback() {
     let last = performance.now()
     let emitted = 0
     let heldSince = 0
+    let blockedSince = 0
     let frame = 0
     const run = (now: number) => {
       frame = requestAnimationFrame(run)
@@ -38,7 +39,16 @@ function usePlayback() {
         if (now - heldSince < HOLD_MS) return
         heldSince = 0
         at = 0
-      } else at = advance(live, at, seconds)
+      } else {
+        const next = advance(live, at, seconds)
+        const step = Math.floor(next)
+        if (step > Math.floor(at) && gates[active] && !gates[active](step)) {
+          blockedSince ||= now
+          if (now - blockedSince < WAIT_MS) return
+        }
+        blockedSince = 0
+        at = next
+      }
       if (now - emitted < EMIT_MS) return
       const shown = live.smooth ? at : Math.floor(at)
       if (state.positions[active] !== shown) state.seek(active, shown)
@@ -52,12 +62,28 @@ function usePlayback() {
 export function Timeline() {
   usePlayback()
   const { tracks, positions, active, playing, play, pause, seek, choose } = useTimeline()
-  const center = useStore((s) => s.view?.center)
+  const trouble = useTimeline((s) => (s.active ? s.troubles[s.active] : undefined))
+  const bar = useRef<HTMLDivElement>(null)
   const reduced = useMedia(REDUCED_MOTION)
   const track = active ? tracks[active] : undefined
-  if (!active || !track || track.times.length < 2) return null
+  const shown = !!track && track.times.length >= 2
 
-  const zone = center ? zoneAt(center[0], center[1]) : 'WIB'
+  useLayoutEffect(() => {
+    const el = bar.current
+    if (!el) return
+    const report = () => useTimeline.setState({ height: el.offsetHeight })
+    report()
+    const watcher = new ResizeObserver(report)
+    watcher.observe(el)
+    return () => {
+      watcher.disconnect()
+      useTimeline.setState({ height: 0 })
+    }
+  }, [shown])
+
+  if (!active || !track || !shown) return null
+
+  const zone = homeZone
   const position = positionOf(track, positions[active])
   const time = timeOf(track, position)
   const offset = (time - Date.now()) / 60_000
@@ -68,10 +94,10 @@ export function Timeline() {
     pause()
     seek(active, Math.max(0, Math.min(end, to)))
   }
-  const label = track.smooth ? offsetLabel(offset) : resting || position >= end ? 'latest radar' : offsetLabel(offset)
+  const label = trouble ? trouble : track.smooth ? offsetLabel(offset) : resting || position >= end ? 'latest radar' : offsetLabel(offset)
 
   return (
-    <div className={styles.bar} role="group" aria-label={`${track.label}, choose the time`}>
+    <div ref={bar} className={styles.bar} role="group" aria-label={`${track.label}, choose the time`}>
       {others && (
         <div className={styles.tabs}>
           {(Object.entries(tracks) as [TrackId, typeof track][]).map(([id, t]) => (
@@ -101,7 +127,7 @@ export function Timeline() {
             <strong className="num">
               {bareClock(time, zone)} {zone}
             </strong>
-            <span>{label}</span>
+            <span data-trouble={!!trouble}>{label}</span>
           </p>
           <input
             type="range"

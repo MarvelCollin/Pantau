@@ -5,8 +5,17 @@ export function useContentKey(): string {
   return useStore((s) => (s.selection ? selectionKey(s.selection) : s.picks.length > 0 ? `picks:${s.picks.map((p) => p.id).join()}` : s.route))
 }
 
+function rowName(el: HTMLElement): string {
+  return el.dataset.row ?? el.textContent ?? ''
+}
+
+function sameRow(root: HTMLElement | null, name: string): HTMLElement | undefined {
+  return name && root ? [...root.querySelectorAll<HTMLElement>('button')].find((b) => rowName(b) === name) : undefined
+}
+
 export function usePanelFocus(root: RefObject<HTMLElement | null>, key: string) {
   const opener = useRef<HTMLElement | null>(null)
+  const openerName = useRef('')
   const previous = useRef(key)
 
   useEffect(() => {
@@ -14,7 +23,7 @@ export function usePanelFocus(root: RefObject<HTMLElement | null>, key: string) 
     const wasHome = previous.current === 'home'
     previous.current = key
     if (key === 'home') {
-      const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('.maplibregl-canvas')
+      const back = opener.current?.isConnected ? opener.current : sameRow(root.current, openerName.current) ?? document.querySelector<HTMLElement>('.maplibregl-canvas')
       back?.focus({ preventScroll: true })
       opener.current = null
       return
@@ -22,6 +31,7 @@ export function usePanelFocus(root: RefObject<HTMLElement | null>, key: string) 
     if (wasHome) {
       const active = document.activeElement
       opener.current = active instanceof HTMLElement && active !== document.body ? active : null
+      openerName.current = opener.current ? rowName(opener.current) : ''
     }
     root.current?.querySelector<HTMLElement>('#detail-title, #panel-title')?.focus({ preventScroll: true })
   }, [key, root])
@@ -32,8 +42,7 @@ export function useEscape() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const { selection, picks, route, select, open } = useStore.getState()
-      if (selection) select(null)
-      else if (picks.length > 0) useStore.setState({ picks: [], detent: 'peek' })
+      if (selection || picks.length > 0) select(null)
       else if (route !== 'home') open('home')
     }
     window.addEventListener('keydown', onKey)

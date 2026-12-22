@@ -4,12 +4,13 @@ import type { RasterSourceSpecification } from 'maplibre-gl'
 import { getJson } from '../lib/api'
 import { formatCoord } from '../lib/format'
 import { compass } from '../lib/geo'
-import { clockAt, zoneAt, zoneName } from '../lib/time'
+import { clockAt, homeZone, zoneAt, zoneName } from '../lib/time'
 import { firstLabelLayer, useMap } from '../map/context'
 import { useLayerOn } from '../state/store'
 import { positionOf, useTimeline } from '../time/timeline'
 import { ActionButton, Actions, DetailHeader, ExternalLink, Facts, Lead, Prose, Section } from '../ui/Detail'
 import { pmWord } from './smoke'
+import { frameId, useRadarFrames } from './radarFrames'
 import { useLayerStatus } from './useLayerStatus'
 import styles from './weather.module.css'
 
@@ -24,7 +25,6 @@ const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best'
 const IMERG = 'IMERG_Precipitation_Rate_30min'
 const IMERG_MATRIX = 'GoogleMapsCompatible_Level6'
 const SATELLITE_ID = 'rain-satellite'
-const RADAR_OPACITY = 0.78
 
 function useRadarIndex(enabled: boolean) {
   return useQuery({
@@ -91,10 +91,6 @@ function useSatelliteRain(enabled: boolean) {
   })
 }
 
-function frameId(i: number) {
-  return `radar-${i}`
-}
-
 function WeatherLayer() {
   const on = useLayerOn('weather')
   const map = useMap()
@@ -107,8 +103,9 @@ function WeatherLayer() {
   const frames = useMemo(() => query.data?.index.radar.past ?? [], [framesKey])
   const track = useTimeline((s) => s.tracks.weather)
   const position = useTimeline((s) => s.positions.weather)
-  const touched = useTimeline((s) => s.positions.weather !== undefined || (s.playing && s.active === 'weather'))
-  const current = track ? Math.round(positionOf(track, position)) : frames.length - 1
+  const playing = useTimeline((s) => s.playing && s.active === 'weather')
+  const current = Math.min(frames.length - 1, track ? Math.round(positionOf(track, position)) : frames.length - 1)
+  const broken = useRadarFrames(map, on, host, frames, current, playing)
 
   useEffect(() => {
     if (!on || frames.length === 0) return
@@ -143,40 +140,13 @@ function WeatherLayer() {
   }, [map, on, satelliteKey])
 
   useEffect(() => {
-    if (!map || !on || !host || frames.length === 0) return
-    const before = firstLabelLayer(map)
-    frames.forEach((f, i) => {
-      const id = frameId(i)
-      map.addSource(id, { type: 'raster', tiles: [`${host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`], tileSize: 256, maxzoom: 7 })
-      map.addLayer(
-        { id, type: 'raster', source: id, metadata: { pantau: 'weather' }, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 0, delay: 0 }, 'raster-fade-duration': 0 } },
-        before,
-      )
-    })
-    return () => {
-      if (!map.style) return
-      frames.forEach((_, i) => {
-        const id = frameId(i)
-        if (map.getLayer(id)) map.removeLayer(id)
-        if (map.getSource(id)) map.removeSource(id)
-      })
-    }
-  }, [map, on, host, frames])
+    const { troubles } = useTimeline.getState()
+    useTimeline.setState({ troubles: { ...troubles, weather: broken ? 'not loaded' : undefined } })
+  }, [broken])
 
-  useEffect(() => {
-    if (!map || !on || !host) return
-    frames.forEach((_, i) => {
-      const id = frameId(i)
-      if (!map.getLayer(id)) return
-      map.setLayoutProperty(id, 'visibility', touched || i === current ? 'visible' : 'none')
-      map.setPaintProperty(id, 'raster-opacity', i === current ? RADAR_OPACITY : 0)
-    })
-  }, [map, on, host, current, touched, frames])
-
-  const zone = 'WIB'
   const last = frames.at(-1)
   useLayerStatus('weather', on, query, {
-    note: last ? `Radar at ${clockAt(last.time * 1000, zone)}${satelliteTime ? `, satellite estimate at ${clockAt(satelliteTime, zone)} where there is no radar` : ''}` : undefined,
+    note: broken ? 'The radar pictures are not loading, so a clear map does not mean it is dry' : last ? `Radar at ${clockAt(last.time * 1000, homeZone)}${satelliteTime ? `, satellite estimate at ${clockAt(satelliteTime, homeZone)} where there is no radar` : ''}` : undefined,
     staleAfterMs: 30 * 60_000,
   })
   return null

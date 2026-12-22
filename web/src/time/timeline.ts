@@ -16,6 +16,8 @@ interface Timeline {
   positions: Partial<Record<TrackId, number>>
   active: TrackId | null
   playing: boolean
+  height: number
+  troubles: Partial<Record<TrackId, string>>
   setTrack: (id: TrackId, track: Track | null) => void
   choose: (id: TrackId) => void
   seek: (id: TrackId, position: number | undefined) => void
@@ -23,11 +25,15 @@ interface Timeline {
   pause: () => void
 }
 
+export const gates: Partial<Record<TrackId, (index: number) => boolean>> = {}
+
 export const useTimeline = create<Timeline>((set, get) => ({
   tracks: {},
   positions: {},
   active: null,
   playing: false,
+  height: 0,
+  troubles: {},
   setTrack: (id, track) => {
     const { tracks, positions, active, playing } = get()
     const next = { ...tracks }

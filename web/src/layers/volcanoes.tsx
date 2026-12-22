@@ -43,6 +43,7 @@ function VolcanoesLayer() {
   const query = useVolcanoes(on)
   const palette = usePalette()
   const selected = useSelectedId('volcanoes')
+  const orbiting = useStore((s) => s.orbiting !== null)
   const items = query.data?.items
 
   const data = useMemo<FeatureCollection | undefined>(
@@ -82,7 +83,7 @@ function VolcanoesLayer() {
     ] as unknown as LayerSpec[]
   }, [palette, selected])
 
-  useMapLayer({ owner: 'volcanoes', sourceId: 'volcanoes', layers: specs, data, visible: on, interactive: ['volcanoes-icon'] })
+  useMapLayer({ owner: 'volcanoes', sourceId: 'volcanoes', layers: specs, data, visible: on && !orbiting, interactive: ['volcanoes-icon'] })
 
   const alerts = items?.filter((v) => v.level >= 2).length
   useLayerStatus('volcanoes', on, query, { count: alerts, note: `of ${items?.length ?? 0} above normal`, staleAfterMs: 2 * 3600_000 })
@@ -169,8 +170,8 @@ function VolcanoDetail({ id }: { id: string }) {
         <ActionButton
           primary
           onClick={() => {
-            camera.orbit([v.lon, v.lat], 11.4)
-            useStore.getState().setTilted(true)
+            useStore.setState({ tilted: true, detent: 'peek', orbiting: v.name })
+            camera.orbit([v.lon, v.lat], 11.8, () => useStore.setState({ orbiting: null }))
           }}
         >
           <Cube size={18} weight="bold" aria-hidden="true" />

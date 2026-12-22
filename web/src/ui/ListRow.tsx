@@ -11,7 +11,7 @@ interface Props {
 
 export function ListRow({ mark, title, sub, end, onClick }: Props) {
   return (
-    <button type="button" className={styles.row} onClick={onClick}>
+    <button type="button" className={styles.row} data-row={typeof title === 'string' ? title : undefined} onClick={onClick}>
       {mark && <span className={styles.mark}>{mark}</span>}
       <span className={styles.text}>
         <span className={styles.title}>{title}</span>

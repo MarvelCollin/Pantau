@@ -20,7 +20,7 @@ export function Picks() {
         <h2 id="panel-title" tabIndex={-1}>
           {picks.length} things here
         </h2>
-        <button type="button" className={styles.round} data-end onClick={() => useStore.setState({ picks: [], detent: 'peek' })} aria-label="Close this list">
+        <button type="button" className={styles.round} data-end onClick={() => select(null)} aria-label="Close this list">
           <X size={20} weight="bold" aria-hidden="true" />
         </button>
       </header>
