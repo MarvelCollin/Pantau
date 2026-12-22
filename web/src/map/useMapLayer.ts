@@ -68,7 +68,7 @@ export function useMapLayer({ owner, sourceId, source, layers, data, visible, in
     if (!feature || feature.geometry.type !== 'Point') return
     const at = feature.geometry.coordinates as LonLat
     const ring = map.getSource('selection') as GeoJSONSource | undefined
-    ring?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { icon: 'ring' } }] })
+    ring?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { icon: 'ring', size: feature.properties?.ring ?? 1 } }] })
     settle(selection, at)
   }, [map, moving, selection, data])
 

@@ -8,7 +8,7 @@ import { dotLayers, labelPaint } from '../map/marks'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
 import { useRipples } from '../map/useRipples'
-import { useLayerOn } from '../state/store'
+import { useLayerOn, useSelectedId } from '../state/store'
 import { DetailHeader, ExternalLink, Facts, Gone, Lead, Notice, Photo, Section, StaleNote } from '../ui/Detail'
 import { Nearby } from '../ui/Nearby'
 import { isTsunamiRisk } from './facts'
@@ -50,6 +50,7 @@ function QuakesLayer() {
   const on = useLayerOn('quakes')
   const query = useQuakes(on)
   const palette = usePalette()
+  const selected = useSelectedId('quakes')
   const items = query.data?.items
 
   const data = useMemo<FeatureCollection | undefined>(() => {
@@ -62,7 +63,7 @@ function QuakesLayer() {
         .map((q) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [q.lon, q.lat] },
-          properties: { id: q.id, mag: q.mag, recent: now - q.time < DAY_MS ? 1 : 0, title: `M ${q.mag.toFixed(1)}, ${q.place}` },
+          properties: { id: q.id, mag: q.mag, recent: now - q.time < DAY_MS ? 1 : 0, ring: q.mag >= 6 ? 1 + (q.mag - 5.5) * 0.25 : 1, title: `M ${q.mag.toFixed(1)}, ${q.place}` },
         })),
     }
   }, [items])
@@ -87,13 +88,13 @@ function QuakesLayer() {
           'text-field': ['number-format', ['get', 'mag'], { 'min-fraction-digits': 1, 'max-fraction-digits': 1 }],
           'text-font': ['Noto Sans Bold'],
           'text-size': 13,
-          'text-offset': ['interpolate', ['linear'], ['get', 'mag'], 5, ['literal', [0, 0.9]], 7, ['literal', [0, 1.5]]],
+          'text-offset': ['case', ['==', ['to-string', ['get', 'id']], selected ?? ''], ['literal', [0, 2]], ['>=', ['get', 'mag'], 6.5], ['literal', [0, 1.5]], ['literal', [0, 0.9]]],
           'text-anchor': 'top',
         },
         paint: labelPaint(palette),
       } as LayerSpec,
     ],
-    [palette],
+    [palette, selected],
   )
 
   useMapLayer({ owner: 'quakes', sourceId: 'quakes', layers: specs, data, visible: on, interactive: ['quakes-circle'], belowLabels: 'dots' })

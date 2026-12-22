@@ -35,11 +35,12 @@ export function SidePanel({ contentKey, children }: { contentKey: string; childr
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || (e.target as HTMLElement).matches('input, textarea')) return
       e.preventDefault()
+      setSearching(true)
       search.input.current?.focus()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [search.input])
+  }, [search.input, setSearching])
 
   return (
     <div
@@ -56,7 +57,7 @@ export function SidePanel({ contentKey, children }: { contentKey: string; childr
         </a>
         <div className={styles.field} role="search">
           <MagnifyingGlass size={18} weight="bold" aria-hidden="true" />
-          <SearchInput search={search} placeholder="Search place, flight, volcano" onFocus={() => setSearching(true)} />
+          <SearchInput search={search} placeholder="Search place, flight, volcano" onUse={() => setSearching(true)} />
           {searching ? (
             <button type="button" onClick={close} aria-label="Close search">
               <X size={18} weight="bold" aria-hidden="true" />

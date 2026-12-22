@@ -8,15 +8,13 @@ export function useContentKey(): string {
 export function usePanelFocus(root: RefObject<HTMLElement | null>, key: string) {
   const opener = useRef<HTMLElement | null>(null)
   const previous = useRef(key)
-  const homeKey = useRef('')
 
   useEffect(() => {
     if (previous.current === key) return
     const wasHome = previous.current === 'home'
     previous.current = key
     if (key === 'home') {
-      const target = homeKey.current ? root.current?.querySelector<HTMLElement>(homeKey.current) : null
-      const back = opener.current?.isConnected ? opener.current : (target ?? document.querySelector<HTMLElement>('.maplibregl-canvas'))
+      const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('.maplibregl-canvas')
       back?.focus({ preventScroll: true })
       opener.current = null
       return

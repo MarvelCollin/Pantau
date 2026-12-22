@@ -23,3 +23,10 @@ test('a slow release goes to the closest stop, a flick to the next one', () => {
   assert.equal(flingTarget(700, 1, stops), 'half')
   assert.equal(flingTarget(300, 1, stops), 'peek')
 })
+
+test('short content does not open an empty sheet', () => {
+  const stops = sheetStops(844, 120, 60, 300)
+  assert.equal(stops.full, 300)
+  assert.equal(stops.half, 300)
+  assert.ok(stops.peek < 300)
+})

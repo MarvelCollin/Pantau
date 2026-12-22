@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { aircraft } from '../layers/aircraft'
 import { useAir } from '../layers/air'
+import { distressOf } from '../layers/facts'
 import { useAircraftVersion } from '../layers/flights'
 import { provinceFires, useKarhutla } from '../layers/karhutla'
 import { useQuakes } from '../layers/quakes'
@@ -55,7 +56,7 @@ export function useNews(): News {
         emergencies: aircraft
           .live(now)
           .map((a) => a.flight)
-          .filter((f) => f.emergency),
+          .filter((f) => distressOf(f)),
       }),
     [now, quakes.data, volcanoes.data, provinces, air.data, reports.data, planes],
   )

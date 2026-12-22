@@ -3,10 +3,10 @@ import type { FeatureCollection } from 'geojson'
 import { formatAgo, formatCoord, formatNumber, niceName } from '../lib/format'
 import { distanceKm, type LonLat } from '../lib/geo'
 import { clockAt, zoneAt } from '../lib/time'
-import { dotLayers, labelPaint } from '../map/marks'
+import { dotLayers, labelOffset, labelPaint } from '../map/marks'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
-import { useLayerOn } from '../state/store'
+import { useLayerOn, useSelectedId } from '../state/store'
 import { DetailHeader, ExternalLink, Facts, Gone, Lead, Notice, Section, StaleNote } from '../ui/Detail'
 import { Nearby } from '../ui/Nearby'
 import { useLayerStatus } from './useLayerStatus'
@@ -52,6 +52,7 @@ function AirLayer() {
   const on = useLayerOn('air')
   const query = useAir(on)
   const palette = usePalette()
+  const selected = useSelectedId('air')
   const items = query.data?.items
 
   const data = useMemo<FeatureCollection | undefined>(
@@ -75,11 +76,11 @@ function AirLayer() {
         id: 'air-value',
         type: 'symbol',
         minzoom: 6.5,
-        layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-offset': [0, 1.1], 'text-anchor': 'top' },
+        layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-offset': labelOffset(selected, 1.1), 'text-anchor': 'top' },
         paint: labelPaint(palette),
       } as LayerSpec,
     ]
-  }, [palette])
+  }, [palette, selected])
 
   useMapLayer({ owner: 'air', sourceId: 'air', layers: specs, data, visible: on, interactive: ['air-dot'], belowLabels: 'dots' })
   const bad = items?.filter((s) => s.ispu > 100).length

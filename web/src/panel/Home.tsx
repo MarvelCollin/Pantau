@@ -1,4 +1,4 @@
-import { CaretRight, Info, Stack } from '@phosphor-icons/react'
+import { CaretRight, Info, Stack, Warning } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { refreshLayer } from '../layers/refresh'
 import { layerInfo, layers } from '../layers/registry'
@@ -24,17 +24,34 @@ function StoryMark({ story }: { story: Story }) {
       </span>
     )
   if (story.layer === 'volcanoes') return <Mark shape="volcano" color={story.tone ?? 'var(--c-volcanoes)'} size={30} />
-  return <LayerMark id={story.layer} size={30} />
+  return <LayerMark id={story.layer} size={30} color={story.tone} />
 }
 
 function StoryRow({ story }: { story: Story }) {
   const select = useStore((s) => s.select)
+  if (story.weight >= URGENT)
+    return (
+      <div className={styles.urgent}>
+        <ListRow mark={story.figure ? <StoryMark story={{ ...story, tone: 'currentColor' }} /> : <Warning size={26} weight="fill" aria-hidden="true" />} title={story.title} sub={story.sub} onClick={() => select({ kind: 'item', layer: story.layer, id: story.id }, -1)} />
+      </div>
+    )
   return <ListRow mark={<StoryMark story={story} />} title={story.title} sub={story.sub} onClick={() => select({ kind: 'item', layer: story.layer, id: story.id }, -1)} />
 }
 
 function listing(names: string[]): string {
   if (names.length < 2) return names.join('')
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+function Failed({ news }: { news: News }) {
+  return (
+    <div className={styles.failed} role="status">
+      <p>Cannot reach {listing(news.failed.map((f) => f.name))}. That does not mean nothing happened.</p>
+      <button type="button" onClick={() => news.failed.forEach((f) => refreshLayer(f.layer))}>
+        Try again
+      </button>
+    </div>
+  )
 }
 
 function FirstStory({ news, first }: { news: News; first: Story | undefined }) {
@@ -46,7 +63,7 @@ function FirstStory({ news, first }: { news: News; first: Story | undefined }) {
         <span className="skeleton" />
       </div>
     )
-  if (news.failed.length > 0) return <p className={styles.trouble}>Some sources are not answering, so there may be news missing here.</p>
+  if (news.failed.length > 0) return <Failed news={news} />
   const { latest } = news
   if (!latest) return <p className={styles.calm}>No warnings right now.</p>
   return (
@@ -92,14 +109,7 @@ export function Home() {
           Show {rest.length - shown.length} more
         </button>
       )}
-      {news.failed.length > 0 && (
-        <div className={styles.failed} role="status">
-          <p>Cannot reach {listing(news.failed.map((f) => f.name))}. That does not mean nothing happened.</p>
-          <button type="button" onClick={() => news.failed.forEach((f) => refreshLayer(f.layer))}>
-            Try again
-          </button>
-        </div>
-      )}
+      {news.failed.length > 0 && ordered.length > 0 && <Failed news={news} />}
       <section aria-labelledby="map-title" className={styles.block}>
         <h2 id="map-title" className={styles.heading}>
           On the map

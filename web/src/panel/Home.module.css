@@ -37,6 +37,28 @@
   font-size: 0.95rem;
 }
 
+.urgent {
+  margin: 2px 0 var(--s1);
+  padding: 0 var(--s2);
+  border-radius: var(--r-sm);
+  background: var(--danger);
+  color: var(--panel);
+}
+
+.urgent button {
+  width: calc(100% + var(--s4));
+  color: inherit;
+}
+
+.urgent button:hover,
+.urgent button:active {
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.urgent button * {
+  color: inherit;
+}
+
 .waiting {
   display: flex;
   flex-direction: column;
@@ -57,11 +79,6 @@
 .calm {
   padding: var(--s2) 0;
   color: var(--muted);
-}
-
-.trouble {
-  padding: var(--s2) 0;
-  font-weight: 550;
 }
 
 .more {

@@ -290,9 +290,9 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
           <Lead value={`${Math.round(c.temperature_2m)}°`} label={`${codes[c.weather_code] ?? 'Mixed conditions'}, feels like ${Math.round(c.apparent_temperature)}°. ${rainWord(hours)}`} />
           {hours.length > 0 && (
             <ol className={styles.hours} tabIndex={0} aria-label={`Next 12 hours, ${zone}`}>
-              {hours.map((h) => (
+              {hours.map((h, i) => (
                 <li key={h.t} className={styles.hour}>
-                  <span className={`num ${styles.when}`}>{h.t.slice(11, 16)}</span>
+                  <span className={`num ${styles.when}`}>{i === 0 ? 'Now' : h.t.slice(11, 16)}</span>
                   <span className={`num ${styles.temp}`}>{Math.round(h.temp)}°</span>
                   <span className={styles.bar} aria-hidden="true">
                     <span style={{ height: `${h.rain}%` }} />

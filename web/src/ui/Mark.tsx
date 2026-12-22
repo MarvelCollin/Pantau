@@ -26,6 +26,6 @@ export function Mark({ shape, color, size = 22, faded }: { shape: Shape; color: 
   )
 }
 
-export function LayerMark({ id, size }: { id: LayerId; size?: number }) {
-  return <Mark shape={layerShapes[id]} color={`var(--c-${id})`} size={size} />
+export function LayerMark({ id, size, color }: { id: LayerId; size?: number; color?: string }) {
+  return <Mark shape={layerShapes[id]} color={color ?? `var(--c-${id})`} size={size} />
 }

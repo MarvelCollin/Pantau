@@ -150,7 +150,7 @@ export function useSearch(close: () => void): SearchState {
   }
 }
 
-export function SearchInput({ search, placeholder, onFocus }: { search: SearchState; placeholder: string; onFocus?: () => void }) {
+export function SearchInput({ search, placeholder, onUse }: { search: SearchState; placeholder: string; onUse?: () => void }) {
   const listed = search.results.length > 0
   return (
     <input
@@ -166,11 +166,14 @@ export function SearchInput({ search, placeholder, onFocus }: { search: SearchSt
       aria-activedescendant={listed ? `${search.listId}-${search.active}` : undefined}
       placeholder={placeholder}
       value={search.text}
-      onChange={(e) => search.setText(e.target.value)}
+      onChange={(e) => {
+        onUse?.()
+        search.setText(e.target.value)
+      }}
+      onClick={onUse}
       onFocus={(e) => {
         warmSearch()
         e.currentTarget.select()
-        onFocus?.()
       }}
       onKeyDown={search.onKeyDown}
       autoComplete="off"

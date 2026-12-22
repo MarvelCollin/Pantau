@@ -4,8 +4,8 @@ export type Stops = Record<Detent, number>
 
 const FLING = 0.45
 
-export function sheetStops(height: number, head: number, topGap: number): Stops {
-  const full = Math.max(240, Math.round(height - topGap))
+export function sheetStops(height: number, head: number, topGap: number, content = Infinity): Stops {
+  const full = Math.round(Math.max(Math.min(240, height - topGap), Math.min(height - topGap, content)))
   const peek = Math.round(Math.max(104, Math.min(head + 14, height * 0.42)))
   const half = Math.round(Math.min(full, Math.max(height * 0.44, peek + 96)))
   return { peek: Math.min(peek, full), half, full }

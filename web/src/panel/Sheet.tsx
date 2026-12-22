@@ -51,7 +51,7 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
     if (!el || !content || !body.current) return
     const marked = content.querySelector<HTMLElement>('[data-peek]')
     const head = marked ? marked.getBoundingClientRect().bottom - content.getBoundingClientRect().top : 96
-    const next = sheetStops(window.innerHeight, body.current.offsetTop + head, TOP_GAP + safeTop())
+    const next = sheetStops(window.innerHeight, body.current.offsetTop + head, TOP_GAP + safeTop(), body.current.offsetTop + content.offsetHeight)
     setStops((old) => (old.peek === next.peek && old.half === next.half && old.full === next.full ? old : next))
   }, [])
 

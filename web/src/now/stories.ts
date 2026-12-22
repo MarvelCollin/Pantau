@@ -5,7 +5,8 @@ import type { Quake } from '../layers/quakes'
 import type { LayerId } from '../layers/registry'
 import type { Report } from '../layers/reports'
 import type { Volcano } from '../layers/volcanoes'
-import { hotspotKey, isTsunamiRisk } from '../layers/facts.ts'
+import { distressOf, hotspotKey, isTsunamiRisk } from '../layers/facts.ts'
+import { nearestTown } from '../map/towns.ts'
 import { formatAgo, formatNumber, niceName, plural } from '../lib/format.ts'
 
 export interface Story {
@@ -119,7 +120,7 @@ function reportStories(reports: Report[], now: number): Story[] {
   const places = new Map<string, Report[]>()
   for (const r of reports) {
     if (r.type !== 'flood' || now - r.time > REPORT_WINDOW) continue
-    const place = r.city ? niceName(r.city) : 'an unnamed place'
+    const place = r.city ? niceName(r.city) : `the ${nearestTown([r.lon, r.lat]).name} area`
     places.set(place, [...(places.get(place) ?? []), r])
   }
   return [...places.entries()]
@@ -146,7 +147,7 @@ function emergencyStories(flights: Flight[]): Story[] {
     id: f.hex,
     weight: 120,
     title: `Emergency signal from ${f.callsign ?? f.reg ?? 'an aircraft'}`,
-    sub: f.emergency ?? 'Squawk 7700',
+    sub: distressOf(f) ?? 'Squawk 7700',
     tone: 'var(--danger)',
   }))
 }

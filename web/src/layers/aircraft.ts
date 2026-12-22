@@ -1,3 +1,4 @@
+import { distressOf } from './facts.ts'
 import type { Envelope } from '../lib/api'
 
 export interface RouteAirport {
@@ -106,7 +107,7 @@ export function planeShape(flight: Pick<Flight, 'type' | 'category' | 'track'>):
 }
 
 export function planeTone(flight: Flight): 'air' | 'ground' | 'military' | 'emergency' {
-  if (flight.emergency) return 'emergency'
+  if (distressOf(flight)) return 'emergency'
   if (flight.military) return 'military'
   return flight.ground ? 'ground' : 'air'
 }

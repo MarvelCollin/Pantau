@@ -211,6 +211,7 @@ export function MapView({ children }: { children: ReactNode }) {
       metadata: { pantau: 'selection' },
       layout: {
         'icon-image': ['get', 'icon'],
+        'icon-size': ['coalesce', ['get', 'size'], 1],
         'icon-anchor': ['match', ['get', 'icon'], 'pin-pin', 'bottom', 'center'],
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,

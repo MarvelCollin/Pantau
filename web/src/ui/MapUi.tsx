@@ -136,8 +136,8 @@ export function MapUi() {
         <div className={styles.corner}>
           {side && <ScaleBar />}
           <button type="button" className={styles.credit} onClick={() => open('about')}>
-            © OpenStreetMap contributors
-            <span className="sr-only">, all sources and credits</span>
+            © OpenStreetMap
+            <span className="sr-only"> contributors, all sources and credits</span>
           </button>
         </div>
         <div className={styles.time}>

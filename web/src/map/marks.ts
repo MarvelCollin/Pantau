@@ -1,3 +1,4 @@
+import type { ExpressionSpecification } from 'maplibre-gl'
 import type { MarkerPalette } from './usePalette'
 import type { LayerSpec } from './useMapLayer'
 
@@ -49,6 +50,6 @@ export function labelPaint(palette: MarkerPalette) {
   return { 'text-color': palette.text, 'text-halo-color': palette.halo, 'text-halo-width': 1.6 }
 }
 
-export function labelOffset(selected: string | null, ems: number) {
+export function labelOffset(selected: string | null, ems: number): ExpressionSpecification {
   return ['case', ['==', ['to-string', ['get', 'id']], selected ?? ''], ['literal', [0, 2.1]], ['literal', [0, ems]]]
 }

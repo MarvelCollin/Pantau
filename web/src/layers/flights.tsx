@@ -24,6 +24,7 @@ import { typeLabel } from './aircraftTypes'
 import { durationText, minutesLeft, phaseOf, progressOf, smoothArrival, type FlightState, type Leg, type Phase } from './arrival'
 import { cellsFor } from './cells'
 import { TrailBook, trailLine } from './trails'
+import { distressOf } from './facts'
 import { useLayerStatus } from './useLayerStatus'
 import styles from './flights.module.css'
 
@@ -488,7 +489,7 @@ function FlightDetail({ id }: { id: string }) {
   return (
     <>
       <DetailHeader layer="flights" title={nameOf(f)} subtitle={[airline, typeLabel(f.type)].filter(Boolean).join(', ') || 'Unknown aircraft'} />
-      {f.emergency && <Notice tone="danger">Emergency signal: {f.emergency}</Notice>}
+      {distressOf(f) && <Notice tone="danger">{distressOf(f)}.</Notice>}
       {lost && <Notice>Signal lost {formatAgo(entry.heard, now)}. It has probably landed or left receiver range.</Notice>}
       {trip ? <TripBlock trip={trip} flight={f} lost={lost} /> : <p className={styles.soft}>{phaseText[phaseOf(stateOf(f))]()}. The route of this flight is not known.</p>}
       {!lost && (
