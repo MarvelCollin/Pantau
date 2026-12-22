@@ -1,3 +1,4 @@
+import { mergeGroups } from './satellites.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { volcanoSnapshot } from '../snapshots/volcanoes.js'
@@ -85,4 +86,10 @@ test('a station once proven to use local time stays so when it lags itself', () 
     ).get('manado')
   assert.equal(read('2026-12-23 02:00:00', '2026-12-23 01:00:00'), wib('2026-12-23 01:00:00'))
   assert.equal(read('2026-12-23 02:00:00', '2026-12-23 02:00:00'), wib('2026-12-23 01:00:00'))
+})
+
+test('satellite groups merge without repeats or objects that have no valid time', () => {
+  const item = (id: number, name: string, epoch = '2026-12-22T10:00:00.000000') => ({ NORAD_CAT_ID: id, OBJECT_NAME: name, EPOCH: epoch })
+  const merged = mergeGroups([[item(25544, 'ISS (ZARYA)'), item(1, 'BROKEN', '')], [item(25544, 'ISS (ZARYA)'), item(20580, 'HST')]])
+  assert.deepEqual(merged.map((o) => o.OBJECT_NAME), ['ISS (ZARYA)', 'HST'])
 })

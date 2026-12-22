@@ -12,6 +12,7 @@ import { loadSmoke } from './sources/smoke.js'
 import { loadFireCrews } from './sources/fireCrews.js'
 import { loadAir } from './sources/air.js'
 import { loadCameras, resolveStream } from './sources/cameras.js'
+import { loadSatellites, SATELLITE_POLICY } from './sources/satellites.js'
 import { aisFeed, loadShips, SHIP_POLICY } from './sources/ships.js'
 
 const cellQuery = z.object({
@@ -49,6 +50,8 @@ export function registerRoutes(app: Hono) {
   app.get('/air', (c) => serve(c, 'air', { ttl: 900, swr: 1800, sie: 21600 }, loadAir))
 
   app.get('/reports', (c) => serve(c, 'reports', { ttl: 300, swr: 600, sie: 3600 }, loadReports))
+
+  app.get('/satellites', (c) => serve(c, 'satellites', SATELLITE_POLICY, loadSatellites))
 
   app.get('/ships', (c) => {
     const feed = aisFeed()
