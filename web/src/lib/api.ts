@@ -1,3 +1,5 @@
+import { serverClock } from '../motion/clock'
+
 export interface Envelope<T> {
   fetchedAt: number
   items: T
@@ -42,6 +44,8 @@ export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> 
   return (await res.json()) as T
 }
 
-export function getEnvelope<T>(path: string, signal?: AbortSignal): Promise<Envelope<T>> {
-  return getJson<Envelope<T>>(path, signal)
+export async function getEnvelope<T>(path: string, signal?: AbortSignal): Promise<Envelope<T>> {
+  const envelope = await getJson<Envelope<T>>(path, signal)
+  serverClock.observe(envelope.serverNow, Date.now())
+  return envelope
 }

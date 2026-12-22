@@ -104,3 +104,37 @@ test('draws often only when the movement is visible', () => {
   assert.ok(frameInterval(230, -6, 12) < 60)
   assert.equal(frameInterval(0, -6, 12), 5000)
 })
+
+test('height follows the climb rate and never steps at a new fix', () => {
+  const tracker = new Tracker(options)
+  tracker.update([jet({ height: 1000, climb: 12 })], 0)
+  assert.ok(Math.abs(tracker.pose('a', 10_000)!.height - 1120) < 0.01)
+  const before = tracker.pose('a', 20_000)!.height
+  tracker.update([jet({ at: 18_000, lon: 107.0373, height: 1150, climb: 12 })], 20_000)
+  let last = tracker.pose('a', 20_000)!.height
+  assert.ok(Math.abs(last - before) < 0.01)
+  for (let t = 20_016; t < 30_000; t += 16) {
+    const next = tracker.pose('a', t)!.height
+    assert.ok(Math.abs(next - last) < 1)
+    last = next
+  }
+  assert.ok(Math.abs(last - (1150 + 12 * 12)) < 1)
+})
+
+test('a descent stops at the ground', () => {
+  const tracker = new Tracker(options)
+  tracker.update([jet({ height: 200, climb: -10 })], 0)
+  assert.equal(tracker.pose('a', 40_000)!.height, 0)
+})
+
+test('a correction too small to see does not restart the fade', () => {
+  const tracker = new Tracker({ ...options, snapM: 2500 })
+  tracker.update([jet({})], 0)
+  const far = jet({ at: 30_000, lon: 107.12, lat: -6 })
+  tracker.update([far], 30_000, 20_000)
+  assert.equal(tracker.pose('a', 30_000)!.shownFor, 30_000)
+  const strict = new Tracker({ ...options, snapM: 2500 })
+  strict.update([jet({})], 0)
+  strict.update([far], 30_000)
+  assert.equal(strict.pose('a', 30_000)!.shownFor, 0)
+})

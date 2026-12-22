@@ -6,11 +6,14 @@ export interface Fix {
   speed: number
   course?: number
   moving: boolean
+  height?: number
+  climb?: number
 }
 
 export interface Pose {
   lon: number
   lat: number
+  height: number
   course: number
   age: number
   shownFor: number
@@ -22,6 +25,7 @@ interface Track {
   course: number
   shiftEast: number
   shiftNorth: number
+  shiftUp: number
   shiftCourse: number
   blendFrom: number
   blendMs: number
@@ -33,6 +37,8 @@ const MIN_BLEND_MS = 1500
 const MAX_BLEND_MS = 15_000
 const PEAK_SLOPE = 1.5
 const MAX_SLOWDOWN = 0.7
+const HEIGHT_BLEND_MS = 4000
+const CLIMB = { coastMs: 30_000, easeMs: 30_000 }
 
 export interface TrackerOptions {
   coastMs: number
@@ -82,11 +88,23 @@ export class Tracker {
     return offset(fix.lon, fix.lat, metres * Math.sin(course * RAD), metres * Math.cos(course * RAD))
   }
 
+  private heightOf(fix: Fix, now: number): number {
+    return Math.max(0, (fix.height ?? 0) + (fix.climb ?? 0) * coastSeconds(now - fix.at, CLIMB))
+  }
+
   private poseOf(track: Track, now: number): Pose {
     const [lon, lat] = this.project(track.fix, track.course, now)
     const left = track.blendMs > 0 ? remaining((now - track.blendFrom) / track.blendMs) : 0
+    const rising = track.blendMs > 0 ? remaining((now - track.blendFrom) / Math.max(HEIGHT_BLEND_MS, track.blendMs)) : 0
     const [x, y] = left > 0 ? offset(lon, lat, track.shiftEast * left, track.shiftNorth * left) : [lon, lat]
-    return { lon: x, lat: y, course: (track.course + track.shiftCourse * left + 360) % 360, age: Math.max(0, now - track.fix.at), shownFor: now - track.shownFrom }
+    return {
+      lon: x,
+      lat: y,
+      height: Math.max(0, this.heightOf(track.fix, now) + track.shiftUp * rising),
+      course: (track.course + track.shiftCourse * left + 360) % 360,
+      age: Math.max(0, now - track.fix.at),
+      shownFor: now - track.shownFrom,
+    }
   }
 
   private blendFor(fix: Fix, course: number, east: number, north: number): number {
@@ -96,25 +114,27 @@ export class Tracker {
     return Math.max(MIN_BLEND_MS, needed * 1000)
   }
 
-  update(fixes: Fix[], now: number) {
+  update(fixes: Fix[], now: number, unseenM = 0) {
     const present = new Set<string>()
     for (const fix of fixes) {
       present.add(fix.id)
       const previous = this.tracks.get(fix.id)
       if (previous && fix.at <= previous.fix.at) continue
       const course = fix.course ?? previous?.course ?? 0
-      const next: Track = { fix, shownFrom: now, course, shiftEast: 0, shiftNorth: 0, shiftCourse: 0, blendFrom: now, blendMs: 0 }
+      const next: Track = { fix, shownFrom: now, course, shiftEast: 0, shiftNorth: 0, shiftUp: 0, shiftCourse: 0, blendFrom: now, blendMs: 0 }
       if (previous) {
         const shown = this.poseOf(previous, now)
         const [lon, lat] = this.project(fix, course, now)
         const east = eastMetres(lon, shown.lon, lat)
         const north = (shown.lat - lat) * EARTH_M_PER_DEG
         const blend = this.blendFor(fix, course, east, north)
-        if (Math.hypot(east, north) <= this.options.snapM && blend <= MAX_BLEND_MS) {
+        const gap = Math.hypot(east, north)
+        if (gap <= unseenM || (gap <= this.options.snapM && blend <= MAX_BLEND_MS)) {
           next.shiftEast = east
           next.shiftNorth = north
+          next.shiftUp = shown.height - this.heightOf(fix, now)
           next.shiftCourse = turnBetween(course, shown.course)
-          next.blendMs = blend
+          next.blendMs = Math.min(MAX_BLEND_MS, blend)
           next.shownFrom = previous.shownFrom
         }
       }

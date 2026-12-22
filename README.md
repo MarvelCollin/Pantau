@@ -103,7 +103,7 @@ There are four layers of cache.
 
 | Endpoint | Fresh for | Browser polls every |
 |---|---|---|
-| `/api/flights/overview` | 30 s | 45 s, or 90 s from zoom 6 |
+| `/api/flights/overview` | 30 s | 45 s, or 20 s while a region is missing |
 | `/api/flights?lat&lon` | 12 s | 20 s, from zoom 6 |
 | `/api/quakes`, `/api/ships` | 2 min | 2 min |
 | `/api/reports`, `/api/cameras` | 4 to 5 min | 5 min |
@@ -113,6 +113,7 @@ There are four layers of cache.
 | `/api/karhutla/crews`, `/api/fires` | 30 min | 30 min |
 | `/api/volcanoes/report` | 30 min | when opened |
 | `/api/satellites` | 6 h | 6 h |
+| `/api/health` | never cached, it gives the exact time so planes and satellites are drawn where they are now | 10 min |
 
 A layer only polls while it is switched on and the tab is visible. Radar and weather are fetched straight from their public APIs in the browser, so they cost nothing on Vercel. Video never passes through the server.
 

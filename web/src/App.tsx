@@ -1,5 +1,6 @@
-import { lazy, Suspense, useLayoutEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react'
 import { DataLayers } from './layers/DataLayers'
+import { keepServerTime } from './lib/clockSync'
 import { SIDE_PANEL, useMedia } from './lib/useMedia'
 import { Content } from './panel/Content'
 import { PhoneSearch } from './panel/PhoneSearch'
@@ -18,6 +19,7 @@ export default function App() {
   const panel = useRef<HTMLElement>(null)
   usePanelFocus(panel, key)
   useEscape()
+  useEffect(keepServerTime, [])
 
   useLayoutEffect(() => {
     document.documentElement.dataset.shell = side ? 'side' : 'sheet'

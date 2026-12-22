@@ -125,7 +125,7 @@ function SatellitesLayer() {
   const draw = useCallback(
     (now: number) => {
       if (!map || !worker.current) return 200
-      worker.current.postMessage({ type: 'tick', time: now } satisfies WorkerIn)
+      worker.current.postMessage({ type: 'tick', time: serverClock.now(now) } satisfies WorkerIn)
       return Math.max(60, frameInterval(GROUND_SPEED, map.getCenter().lat, map.getZoom(), 0.5))
     },
     [map],

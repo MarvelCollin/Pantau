@@ -95,7 +95,6 @@ function ShipsLayer() {
   useEffect(() => {
     if (!env) return
     const now = Date.now()
-    serverClock.observe(env.serverNow, now)
     tracker.update(
       env.items.map((s): Fix => ({ id: String(s.mmsi), lon: s.lon, lat: s.lat, at: s.fixAt ?? s.time, speed: (speedOf(s) ?? 0) * KNOT_MS, course: courseOf(s), moving: isMoving(s) && courseOf(s) !== undefined })),
       serverClock.now(now),
