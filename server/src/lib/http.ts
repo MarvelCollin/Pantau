@@ -12,6 +12,12 @@ export class UpstreamError extends Error {
   }
 }
 
+export class UnknownItemError extends UpstreamError {
+  constructor(source: string) {
+    super(source, 404)
+  }
+}
+
 export interface FetchOptions {
   timeoutMs?: number
   headers?: Record<string, string>

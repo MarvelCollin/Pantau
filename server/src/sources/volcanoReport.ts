@@ -1,9 +1,8 @@
-import { UpstreamError } from '../lib/http.js'
+import { UnknownItemError, UpstreamError } from '../lib/http.js'
 import { MAGMA_PAGE, magmaPage, magmaRequest } from './magma.js'
 
 export interface VolcanoReport {
   period: string
-  author?: string
   visual?: string
   photo?: string
   weather?: string
@@ -29,7 +28,7 @@ function clean(value?: string): string | undefined {
 
 interface MagmaVar {
   data?: {
-    laporan?: { tanggal?: string; pembuat?: string }
+    laporan?: { tanggal?: string }
     visual?: { deskripsi?: string; foto?: string }
     klimatologi?: { deskripsi?: string }
     gempa?: { deskripsi?: string[]; grafik?: string }
@@ -58,13 +57,14 @@ export async function loadVolcanoReport(code: string): Promise<VolcanoReport> {
       'content-type': 'application/x-www-form-urlencoded',
     },
     body: `ga_code=${encodeURIComponent(code)}`,
+  }).catch((error: unknown) => {
+    throw error instanceof UpstreamError && error.status === 404 ? new UnknownItemError('MAGMA') : error
   })
   const json = parseReport(res.text)
   const d = json.data
-  if (!d) throw new UpstreamError('MAGMA', 404)
+  if (!d) throw new UnknownItemError('MAGMA')
   return {
     period: clean(d.laporan?.tanggal) ?? 'Latest report',
-    author: clean(d.laporan?.pembuat),
     visual: clean(d.visual?.deskripsi),
     photo: d.visual?.foto,
     weather: clean(d.klimatologi?.deskripsi),

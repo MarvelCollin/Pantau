@@ -1,6 +1,6 @@
 import { waitUntil } from '@vercel/functions'
 import { cached, Loaded } from '../lib/cache.js'
-import { fetchJson, fetchText, round, UpstreamError } from '../lib/http.js'
+import { UnknownItemError, fetchJson, fetchText, round, UpstreamError } from '../lib/http.js'
 import { Lru } from '../lib/lru.js'
 import { createLimiter } from '../lib/queue.js'
 
@@ -179,18 +179,27 @@ function probe(url: string, check: (url: string) => Promise<string>): Promise<st
   return job
 }
 
+const PROBE_TIME = 8000
+
+function answerBy(deadline: Promise<string>, url: string, check: (url: string) => Promise<string>): Promise<string> {
+  const job = probe(url, check)
+  waitUntil(job)
+  return Promise.race([job, deadline])
+}
+
 export async function loadCameras(): Promise<Loaded<Camera[]>> {
   const [bm, sg, jg] = await Promise.allSettled([binamarga(), singapore(), jogja()])
   if (bm.status === 'rejected' && sg.status === 'rejected' && jg.status === 'rejected') throw bm.reason
   const missing = Object.entries({ 'Bina Marga': bm, 'LTA Singapore': sg, 'Jogja City': jg })
     .filter(([, result]) => result.status === 'rejected')
     .map(([name]) => name)
+  const deadline = new Promise<string>((resolve) => setTimeout(resolve, PROBE_TIME, ''))
   const [bmList, jgList] = await Promise.all([
     bm.status === 'fulfilled'
       ? Promise.all(
           bm.value.map(async ({ stream, feed, ...camera }): Promise<Camera> => {
             const direct = feed !== 'apace' && stream.endsWith('.m3u8')
-            const problem = direct ? await probe(stream, checkPlaylist) : feed === 'its' ? await probe(stream, checkPage) : ''
+            const problem = direct ? await answerBy(deadline, stream, checkPlaylist) : feed === 'its' ? await answerBy(deadline, stream, checkPage) : ''
             return { ...camera, stream: direct ? stream : undefined, online: camera.online && !problem, note: problem || undefined }
           }),
         )
@@ -200,7 +209,7 @@ export async function loadCameras(): Promise<Loaded<Camera[]>> {
           jg.value.map(async (camera): Promise<Camera> => {
             const { stream } = camera
             if (!camera.online || !stream) return camera
-            const problem = await probe(stream, checkPlaylist)
+            const problem = await answerBy(deadline, stream, checkPlaylist)
             return { ...camera, online: !problem, note: problem || undefined }
           }),
         )
@@ -211,7 +220,7 @@ export async function loadCameras(): Promise<Loaded<Camera[]>> {
 
 export async function resolveStream(id: string): Promise<Stream> {
   const camera = (await binamarga()).find((c) => c.id === id)
-  if (!camera) throw new UpstreamError('Bina Marga', 404)
+  if (!camera) throw new UnknownItemError('Bina Marga')
 
   if (camera.feed === 'ch' || camera.stream.endsWith('.m3u8')) return { kind: 'hls', url: camera.stream }
 

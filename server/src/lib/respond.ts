@@ -1,6 +1,6 @@
 import type { Context } from 'hono'
 import { cached, cacheControl, isLastKnownGood, type Cache, type CachePolicy, type Loader } from './cache.js'
-import { UpstreamError } from './http.js'
+import { UnknownItemError, UpstreamError } from './http.js'
 
 export interface Envelope<T> {
   fetchedAt: number
@@ -23,6 +23,7 @@ export async function serve<T>(c: Context, key: string, policy: CachePolicy, loa
     if (entry.missing.length > 0) body.missing = entry.missing
     return c.json(body)
   } catch (error) {
+    if (error instanceof UnknownItemError) return c.json({ error: 'not_found' }, 404)
     const source = error instanceof UpstreamError ? error.source : 'unknown'
     console.error(JSON.stringify({ event: 'upstream_failed', key, source, message: String(error) }))
     c.header('Cache-Control', 'public, max-age=5, s-maxage=15')
