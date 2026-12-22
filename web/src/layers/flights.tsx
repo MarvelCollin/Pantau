@@ -409,7 +409,9 @@ function FlightsLayer() {
     camera.follow(
       () => {
         const pose = tracker.pose(selected, serverClock.now())
-        return pose && { at: [pose.lon, pose.lat], course: pose.course }
+        const flight = aircraft.get(selected)?.flight
+        const up = flight && !flight.ground ? (flight.altFt ?? 0) * FOOT_M * EXAGGERATION : 0
+        return pose && { at: [pose.lon, pose.lat], course: pose.course, up }
       },
       () => useStore.getState().tilted,
       () => useStore.getState().setFollow('paused'),
@@ -473,7 +475,9 @@ function TripBlock({ trip, flight, lost }: { trip: Trip; flight: Flight; lost: b
         </span>
       </div>
       <p className={styles.lands}>
-        {shown !== undefined && lands !== undefined ? (
+        {minutes === 0 ? (
+          <strong>Landing now</strong>
+        ) : shown !== undefined && lands !== undefined ? (
           <>
             Lands in about <strong className="num">{durationText(shown)}</strong>
             <span className={styles.soft}>
@@ -562,7 +566,7 @@ function FlightDetail({ id }: { id: string }) {
             }}
           >
             <Cube size={18} weight="bold" aria-hidden="true" />
-            Ride along in 3D
+            {tilted && follow === 'on' ? 'Leave the ride' : 'Ride along in 3D'}
           </ActionButton>
         </Actions>
       )}

@@ -32,7 +32,7 @@ export default function App() {
       {!side && <PhoneSearch />}
       <aside ref={panel} aria-label="What is on the map">
         {side ? (
-          <SidePanel contentKey={key}>
+          <SidePanel>
             <Content />
           </SidePanel>
         ) : (

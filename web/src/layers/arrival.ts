@@ -19,14 +19,21 @@ export type Phase = 'ground' | 'climbing' | 'cruising' | 'descending'
 
 const CRUISE_KT: Record<string, number> = { heavy: 480, jet: 445, prop: 270, light: 140, heli: 130, dot: 420 }
 const APPROACH_MIN = 10
+const FINAL_KM_PER_MIN = 15
+const HIGH_FT = 24_000
+const CLIMB_KM = 450
+const DESCENT_KM = 450
+const TOUCHDOWN_FT = 1000
+const TOUCHDOWN_KM = 12
 const NEAR_KM = 200
 
 export function phaseOf(state: FlightState, leg?: Leg): Phase {
   if (state.ground) return 'ground'
   const climb = state.vertFpm ?? 0
-  if (climb > 400) return 'climbing'
-  if (climb < -400) return 'descending'
   const alt = state.altFt ?? 30_000
+  const high = alt >= HIGH_FT && !!leg
+  if (climb > 400 && !(high && distanceKm(state.at, leg.from) > CLIMB_KM)) return 'climbing'
+  if (climb < -400 && !(high && distanceKm(state.at, leg.to) > DESCENT_KM)) return 'descending'
   if (alt >= 15_000 || !leg) return 'cruising'
   const total = distanceKm(leg.from, leg.to)
   if (alt > total * 45) return 'cruising'
@@ -44,9 +51,10 @@ export function minutesLeft(state: FlightState, leg: Leg, shape: string): number
   const { left } = progressOf(state, leg)
   const phase = phaseOf(state, leg)
   const landing = phase === 'descending' && left < NEAR_KM
+  if (landing && left < TOUCHDOWN_KM && state.altFt !== null && state.altFt < TOUCHDOWN_FT) return 0
   const knots = landing ? state.speedKt : Math.max(state.speedKt, CRUISE_KT[shape] ?? CRUISE_KT.jet)
-  const minutes = (left / (knots * 1.852)) * 60 + (landing ? 4 : APPROACH_MIN)
-  return minutes < 20 * 60 ? Math.round(minutes) : undefined
+  const minutes = (left / (knots * 1.852)) * 60 + (landing ? Math.min(4, left / FINAL_KM_PER_MIN) : APPROACH_MIN)
+  return minutes < 20 * 60 ? Math.max(1, Math.round(minutes)) : undefined
 }
 
 export function arrivalZone(airport: { country: string; lon: number; lat: number }, elsewhere: Zone): Zone {

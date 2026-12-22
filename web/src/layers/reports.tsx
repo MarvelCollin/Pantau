@@ -58,7 +58,7 @@ function ReportsLayer() {
         features: items.map((r) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [r.lon, r.lat] },
-          properties: { id: r.id, icon: `${reportShapes[r.type] ?? 'drop'}-report`, at: r.time, title: `${reportNames[r.type] ?? r.type}, ${reportPlace(r)}` },
+          properties: { id: r.id, icon: `${reportShapes[r.type] ?? 'drop'}-report`, at: r.time, title: `${reportNames[r.type] ?? r.type} ${reportPlace(r)}` },
         })),
       },
     [items],
@@ -94,7 +94,7 @@ function ReportDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="reports" title={`${name} in ${reportPlace(r)}`} subtitle={`${formatAgo(r.time)}, ${dateAt(r.time, zoneAt(r.lon, r.lat))}`} />
+      <DetailHeader layer="reports" title={`${name} ${reportPlace(r)}`} subtitle={`${formatAgo(r.time)}, ${dateAt(r.time, zoneAt(r.lon, r.lat))}`} />
       <StaleNote layer="reports" />
       {r.floodDepthCm !== undefined && r.floodDepthCm > 0 && <Lead value={r.floodDepthCm} unit="cm deep" label={depthWord(r.floodDepthCm)} />}
       {r.text && <Prose lang="id">{r.text}</Prose>}

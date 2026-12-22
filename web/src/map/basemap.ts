@@ -167,6 +167,8 @@ export function buildStyle(theme: ThemeName): StyleSpecification {
   const kept = base.layers
     .filter((l) => l.id !== 'background' && !DROPPED.test(l.id))
     .map((l) => restyleLabel(KEPT_FROM[l.id] ? { ...l, minzoom: KEPT_FROM[l.id] } : l))
+  const cityLabel = kept.findIndex((l) => l.id === 'label_overview_city')
+  kept.splice(cityLabel, 0, { ...kept[cityLabel], id: 'label_overview_largest', minzoom: 3, maxzoom: 3.8, filter: ['all', ['==', ['get', 'kind'], 'city'], ['==', ['get', 'rank'], 1]] } as LayerSpecification)
   const splitAt = kept.findIndex((l) => l.id === 'building')
   const layers: LayerSpecification[] = [
     { id: 'background', type: 'background' },

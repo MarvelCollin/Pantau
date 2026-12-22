@@ -134,9 +134,9 @@ export function Prose({ children, lang }: { children: ReactNode; lang?: string }
   )
 }
 
-export function More({ label, children, onToggle }: { label: string; children: ReactNode; onToggle?: (open: boolean) => void }) {
+export function More({ label, children, open, onToggle }: { label: string; children: ReactNode; open?: boolean; onToggle?: (open: boolean) => void }) {
   return (
-    <details className={styles.more} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
+    <details className={styles.more} open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
       <summary>
         {label}
         <CaretDown size={16} weight="bold" aria-hidden="true" />

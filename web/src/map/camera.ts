@@ -23,19 +23,26 @@ const FOLLOW_RATE = 7
 const FOLLOW_ZOOM = 8.5
 const RIDE_ZOOM = 10.4
 const RIDE_PITCH = 68
-const RIDE_SKY = 0.2
+const RIDE_AT = 0.4
+const RIDE_ROOM = 0.52
+const MAX_ZOOM = 17.5
 const RIDE_SIDE = 34
-const ORBIT_PITCH = 73
-const ORBIT_SKY = 0.3
+const ORBIT_PITCH = 79
+const ORBIT_SKY = 0.12
 const ORBIT_SPEED = 5
 const ORBIT_MS = 45_000
 const WHEEL_REST_MS = 220
+const TAP_MS = 900
 
 export type View = [lon: number, lat: number, zoom: number]
-export type Sighting = { at: LonLat; course: number }
+export type Sighting = { at: LonLat; course: number; up: number }
 
 function tiltAt(zoom: number): number {
   return Math.round(Math.max(34, Math.min(62, 34 + (zoom - 3.5) * 7)))
+}
+
+function worldMetres(lat: number): number {
+  return 40_075_016.686 * Math.cos((lat * Math.PI) / 180)
 }
 
 function sameInsets(a: Insets, b: Insets): boolean {
@@ -56,6 +63,8 @@ class CameraController {
   private wheelUntil = 0
   private sky = 0
   private staged = false
+  private orbitStoppedAt = -Infinity
+  private side = RIDE_SIDE
   touched = false
 
   attach(map: MapLibre) {
@@ -63,6 +72,7 @@ class CameraController {
     map.setPadding(this.insets)
     map.on('dragstart', this.onDrag)
     map.on('zoomstart', this.onZoom)
+    map.on('rotateend', this.onRotated)
     map.on('moveend', this.onMoveEnd)
     const canvas = map.getCanvasContainer()
     canvas.addEventListener('pointerdown', this.onPress)
@@ -76,6 +86,7 @@ class CameraController {
     this.stopOrbit()
     this.map?.off('dragstart', this.onDrag)
     this.map?.off('zoomstart', this.onZoom)
+    this.map?.off('rotateend', this.onRotated)
     this.map?.off('moveend', this.onMoveEnd)
     const canvas = this.map?.getCanvasContainer()
     canvas?.removeEventListener('pointerdown', this.onPress)
@@ -103,6 +114,15 @@ class CameraController {
 
   private onZoom = (event: { originalEvent?: Event }) => {
     if (event.originalEvent) this.touched = true
+  }
+
+  private onRotated = (event: { originalEvent?: Event }) => {
+    if (event.originalEvent) this.keepAngle(this.map?.getBearing() ?? 0)
+  }
+
+  private keepAngle(bearing: number) {
+    const target = this.sight?.()
+    if (target) this.side = bearing - target.course
   }
 
   private get held(): boolean {
@@ -262,6 +282,7 @@ class CameraController {
   }
 
   straighten() {
+    this.keepAngle(0)
     this.run({ bearing: 0 }, 500)
   }
 
@@ -285,12 +306,38 @@ class CameraController {
     this.run(on ? { pitch: tiltAt(map.getZoom()) } : { pitch: 0, bearing: 0 }, 700, 0)
   }
 
+  private get room(): number {
+    return Math.max(120, this.size().height - this.insets.top - this.insets.bottom)
+  }
+
+  private get distance(): number {
+    const fov = ((this.map?.getVerticalFieldOfView() ?? 36.87) * Math.PI) / 360
+    return this.size().height / 2 / Math.tan(fov)
+  }
+
+  private rideLimit({ at, up }: Sighting, pitch: number): number {
+    if (up < 50) return MAX_ZOOM
+    const lean = (pitch * Math.PI) / 180
+    const rise = this.room * RIDE_ROOM
+    const pixels = rise / (Math.sin(lean) + (rise * Math.cos(lean)) / this.distance)
+    return Math.min(MAX_ZOOM, Math.log2((pixels * worldMetres(at[1])) / (512 * up)))
+  }
+
+  private rideSky({ at, up }: Sighting, zoom: number, pitch: number): number {
+    const lean = (pitch * Math.PI) / 180
+    const pixels = (up * 512 * 2 ** zoom) / worldMetres(at[1])
+    const rise = (pixels * Math.sin(lean)) / Math.max(0.2, 1 - (pixels * Math.cos(lean)) / this.distance)
+    return Math.max(0, Math.min(this.room * 0.9, 2 * rise + (2 * RIDE_AT - 1) * this.room))
+  }
+
   private ride() {
     const target = this.sight?.()
     const map = this.map
     if (!target || !map) return
     this.subject = target.at
-    this.run({ center: target.at, zoom: Math.max(RIDE_ZOOM, map.getZoom()), pitch: RIDE_PITCH, bearing: target.course + RIDE_SIDE }, 2600, this.size().height * RIDE_SKY)
+    this.side = RIDE_SIDE
+    const zoom = Math.min(Math.max(RIDE_ZOOM, map.getZoom()), this.rideLimit(target, RIDE_PITCH))
+    this.run({ center: target.at, zoom, pitch: RIDE_PITCH, bearing: target.course + this.side }, 2600, this.rideSky(target, zoom, RIDE_PITCH))
     this.staged = true
   }
 
@@ -321,7 +368,16 @@ class CameraController {
     this.orbitFrame = requestAnimationFrame(frame)
   }
 
+  get onStage(): boolean {
+    return this.staged
+  }
+
+  get justStopped(): boolean {
+    return performance.now() - this.orbitStoppedAt < TAP_MS
+  }
+
   stopOrbit() {
+    if (this.orbitFrame) this.orbitStoppedAt = performance.now()
     cancelAnimationFrame(this.orbitFrame)
     this.orbitFrame = 0
     const ended = this.orbitEnded
@@ -350,16 +406,25 @@ class CameraController {
       const target = read()
       if (!target) return
       this.subject = target.at
+      const riding = chase()
+      const share = prefersReducedMotion() ? 1 : Math.min(1, dt * FOLLOW_RATE)
+      let slide = 0
+      if (riding) {
+        const limit = this.rideLimit(target, map.getPitch())
+        if (Math.abs(map.getMaxZoom() - limit) > 0.02) map.setMaxZoom(Math.max(limit, 3))
+        slide = this.rideSky(target, map.getZoom(), map.getPitch()) - this.sky
+        this.sky += Math.abs(slide) < 0.5 ? slide : slide * share
+      } else if (map.getMaxZoom() !== MAX_ZOOM) map.setMaxZoom(MAX_ZOOM)
       const centre = openCentre(this.size(), this.padding)
       const here = map.project(target.at)
       const gap = Math.hypot(here.x - centre.x, here.y - centre.y)
-      const turn = chase() ? ((((target.course + RIDE_SIDE - map.getBearing()) % 360) + 540) % 360) - 180 : 0
-      if (gap < 0.12 && Math.abs(turn) < 0.1) return
-      const share = prefersReducedMotion() ? 1 : Math.min(1, dt * FOLLOW_RATE)
+      const turn = riding ? ((((target.course + this.side - map.getBearing()) % 360) + 540) % 360) - 180 : 0
+      if (gap < 0.12 && Math.abs(turn) < 0.1 && Math.abs(slide) < 0.5) return
       const c = map.getCenter()
       map.jumpTo({
         center: [c.lng + (target.at[0] - c.lng) * share, c.lat + (target.at[1] - c.lat) * share],
         bearing: map.getBearing() + turn * share * 0.35,
+        ...(slide === 0 ? {} : { padding: this.padding }),
       })
     }
     this.followFrame = requestAnimationFrame(frame)
@@ -370,6 +435,7 @@ class CameraController {
     this.followFrame = 0
     this.pausedBy = null
     this.sight = null
+    this.map?.setMaxZoom(MAX_ZOOM)
     this.map?.scrollZoom.enable()
     this.map?.touchZoomRotate.enable()
   }

@@ -15,6 +15,7 @@ import styles from './Search.module.css'
 const EXAMPLES = ['Jakarta', 'Merapi', 'Garuda', 'Banjir', 'Gempa', 'Malioboro']
 const GEO_BELOW = 6
 const TYPING_MS = 280
+const FLIGHT_NUMBER = /^(?:[a-z]{2,3}|[a-z]\d|\d[a-z])\s?\d{1,4}[a-z]?$/i
 
 export function warmSearch() {
   for (const id of ['volcanoes', 'cameras', 'quakes', 'reports'] as const) prefetchLayer(id)
@@ -56,7 +57,7 @@ function useResults(text: string) {
     queryKey: ['geocode', settled.toLowerCase()],
     queryFn: ({ signal }) =>
       getJson<{ results?: GeoHit[] }>(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(settled)}&count=10&language=id&countryCode=ID`, signal),
-    enabled: settled.length >= 3 && strong < GEO_BELOW && !/^\w{2,3}\s?\d+$/.test(settled),
+    enabled: settled.length >= 3 && strong < GEO_BELOW && !FLIGHT_NUMBER.test(settled),
     staleTime: 24 * 3600_000,
     placeholderData: keepPreviousData,
   })
@@ -88,15 +89,14 @@ function choose(r: Result) {
   if (target.kind === 'item') store.select({ kind: 'item', layer: target.layer, id: target.id }, -1)
   else if (target.kind === 'place') store.select({ kind: 'point', lat: target.lat, lon: target.lon }, target.zoom)
   else {
-    if (target.kind === 'layer') {
-      store.setAirportFilter(null)
+    if (target.kind === 'airport') store.openAirport(target.filter)
+    else {
       store.setLayers(viewLayers(target.layer))
-    } else {
-      if (!store.enabled.includes('flights')) store.toggleLayer('flights')
-      store.setAirportFilter(target.filter)
+      store.open('home')
     }
-    store.open('home')
-    camera.fit(target.kind === 'layer' ? INDONESIA : boundsAround([target.lon, target.lat], target.filter.code), 1100, 48, 9)
+    if (target.kind !== 'airport') camera.touched = true
+    if (target.kind === 'layerAt') camera.go([target.lon, target.lat], target.zoom)
+    else camera.fit(target.kind === 'layer' ? INDONESIA : boundsAround([target.lon, target.lat], target.filter.code), 1100, 48, 9)
   }
 }
 
@@ -242,7 +242,7 @@ export function SearchResults({ search }: { search: SearchState }) {
       </p>
       {results.length === 0 && (
         <p className={styles.empty}>
-          {search.searching ? 'Searching' : search.offline ? 'You are offline. Only saved flights, volcanoes and larger towns can be found.' : search.failed ? 'Place search is not answering. Flights, volcanoes and cities still work.' : `Nothing found for “${text.trim()}”. Check the spelling or try a bigger place nearby.`}
+          {search.searching ? 'Searching' : search.offline ? 'You are offline. Only saved flights, volcanoes and larger towns can be found.' : search.failed ? 'Place search is not answering. Flights, volcanoes and cities still work.' : FLIGHT_NUMBER.test(text.trim()) ? `${text.trim().toUpperCase()} is not in the air near Indonesia right now.` : `Nothing found for “${text.trim()}”. Check the spelling or try a bigger place nearby.`}
         </p>
       )}
       <ul ref={list} id={listId} role="listbox" aria-label="Search results" className={styles.list}>

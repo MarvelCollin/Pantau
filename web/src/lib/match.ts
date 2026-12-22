@@ -38,7 +38,7 @@ function wordScore(token: string, words: string[]): number {
       const limit = allowance(token.length)
       if (limit === 0 || word[0] !== token[0]) continue
       const whole = editDistance(token, word, limit)
-      const start = word.length > token.length ? editDistance(token, word.slice(0, token.length), limit) : limit + 1
+      const start = token.length >= 6 && word.length > token.length ? editDistance(token, word.slice(0, token.length), limit) : limit + 1
       const gap = Math.min(whole, start)
       if (gap <= limit) best = Math.max(best, 0.7 - gap * 0.1)
     }

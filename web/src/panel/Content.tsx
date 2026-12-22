@@ -1,5 +1,6 @@
 import { useStore } from '../state/store'
 import { AboutPage } from './AboutPage'
+import { AirportPage } from './AirportPage'
 import { DetailPage } from './DetailPage'
 import { Home } from './Home'
 import { LayersPage } from './LayersPage'
@@ -13,5 +14,6 @@ export function Content() {
   if (picks > 0) return <Picks />
   if (route === 'layers') return <LayersPage />
   if (route === 'about') return <AboutPage />
+  if (route === 'airport') return <AirportPage />
   return <Home />
 }

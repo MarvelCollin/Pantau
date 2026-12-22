@@ -1,45 +1,25 @@
-import { CaretRight, Info, Stack, Warning } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { CaretRight, Info, Stack } from '@phosphor-icons/react'
+import { useRef } from 'react'
 import { refreshLayer } from '../layers/refresh'
 import { layerInfo, layers } from '../layers/registry'
 import { matchingView } from '../layers/views'
 import { formatAgo, plural } from '../lib/format'
+import { useOnline } from '../lib/useOnline'
 import { INDONESIA, camera } from '../map/camera'
 import { leadFor, viewTitles } from '../now/leads'
-import { storiesFor, URGENT, type Story } from '../now/stories'
+import { storiesFor, type Story } from '../now/stories'
 import { useNews, type News } from '../now/useNews'
 import { useStore } from '../state/store'
 import { LayerRow } from '../ui/LayerRow'
 import { ListRow } from '../ui/ListRow'
-import { LayerMark, Mark } from '../ui/Mark'
+import { LayerMark } from '../ui/Mark'
 import { ViewChips } from '../ui/ViewChips'
-import { AirportFlights } from './AirportFlights'
 import { InView } from './InView'
+import { useOpen } from './memory'
+import { StoryRow } from './Stories'
 import styles from './Home.module.css'
 
 const SHOWN = 4
-
-function StoryMark({ story }: { story: Story }) {
-  if (story.figure)
-    return (
-      <span className={`num ${styles.figure}`} data-long={story.figure.length > 3} style={{ color: story.tone }}>
-        {story.figure}
-      </span>
-    )
-  if (story.layer === 'volcanoes') return <Mark shape="volcano" color={story.tone ?? 'var(--c-volcanoes)'} size={30} />
-  return <LayerMark id={story.layer} size={30} color={story.tone} />
-}
-
-function StoryRow({ story }: { story: Story }) {
-  const select = useStore((s) => s.select)
-  if (story.weight >= URGENT)
-    return (
-      <div className={styles.urgent}>
-        <ListRow mark={story.figure ? <StoryMark story={{ ...story, tone: 'currentColor' }} /> : <Warning size={26} weight="fill" aria-hidden="true" />} title={story.title} sub={story.sub} onClick={() => select({ kind: 'item', layer: story.layer, id: story.id }, -1)} />
-      </div>
-    )
-  return <ListRow mark={<StoryMark story={story} />} title={story.title} sub={story.sub} onClick={() => select({ kind: 'item', layer: story.layer, id: story.id }, -1)} />
-}
 
 function listing(names: string[]): string {
   if (names.length < 2) return names.join('')
@@ -80,23 +60,30 @@ export function Home() {
   const news = useNews()
   const enabled = useStore((s) => s.enabled)
   const open = useStore((s) => s.open)
-  const [all, setAll] = useState(false)
   const status = useStore((s) => s.status)
-  const airport = useStore((s) => s.airportFilter !== null && s.enabled.includes('flights'))
   const view = matchingView(enabled)
+  const online = useOnline()
+  const list = useRef<HTMLUListElement>(null)
+  const [all, setAll] = useOpen(`stories:${view}`)
   const ordered = view && view !== 'overview' ? storiesFor(news.stories, enabled) : news.stories
-  const lead = view && ordered.length === 0 ? leadFor(view, status) : undefined
+  const lead = view && (view === 'fire' || ordered.length === 0) ? leadFor(view, status, online) : undefined
   const other = news.stories.filter((s) => !ordered.includes(s))
-  const rest = [...ordered.slice(1), ...other]
-  const shown = all ? rest : rest.slice(0, Math.min(SHOWN, ordered.length || 1) - 1)
+  const own = lead ? ordered : ordered.slice(1)
+  const rest = [...own, ...other]
+  const short = Math.min(SHOWN - 1, own.length)
+  const shown = all ? rest : rest.slice(0, short)
   const plain = !lead && view !== null && view !== 'overview' && view !== 'earth' && ordered.length === 0 && !news.waiting
+
+  const toggleAll = () => {
+    setAll(!all)
+    if (!all) requestAnimationFrame(() => list.current?.children[short]?.querySelector('button')?.focus({ preventScroll: true }))
+  }
 
   return (
     <div className={styles.home}>
       <div data-peek className={styles.top}>
         <ViewChips />
-        {airport && <AirportFlights />}
-        <section aria-labelledby="now-title" hidden={airport}>
+        <section aria-labelledby="now-title">
           <h2 id="now-title" className={styles.heading} data-first>
             {viewTitles[view ?? 'overview']}
           </h2>
@@ -112,8 +99,8 @@ export function Home() {
           )}
         </section>
       </div>
-      {!airport && shown.length > 0 && (
-        <ul className={styles.stories} aria-label="More news">
+      {shown.length > 0 && (
+        <ul ref={list} className={styles.stories} aria-label="More news">
           {shown.map((s) => (
             <li key={s.key}>
               <StoryRow story={s} />
@@ -121,12 +108,12 @@ export function Home() {
           ))}
         </ul>
       )}
-      {!airport && !all && rest.length > shown.length && (
-        <button type="button" className={styles.more} onClick={() => setAll(true)}>
-          {other.length === rest.length ? `Show ${plural(rest.length, 'story', 'stories')} from elsewhere` : `Show ${rest.length - shown.length} more`}
+      {rest.length > short && (
+        <button type="button" className={styles.more} aria-expanded={all} onClick={toggleAll}>
+          {all ? 'Show less' : other.length === rest.length ? `Show ${plural(rest.length, 'story', 'stories')} from elsewhere` : `Show ${rest.length - short} more`}
         </button>
       )}
-      {!airport && news.failed.length > 0 && (ordered.length > 0 || lead) && <Failed news={news} />}
+      {news.failed.length > 0 && (ordered.length > 0 || lead) && <Failed news={news} />}
       <section aria-labelledby="map-title" className={styles.block}>
         <h2 id="map-title" className={styles.heading}>
           On the map

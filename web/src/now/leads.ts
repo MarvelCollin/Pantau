@@ -25,14 +25,18 @@ function dead(status: LayerStatus | undefined): boolean {
   return status?.state === 'needs_key' || (status?.state === 'error' && !status.fetchedAt)
 }
 
-export function leadFor(view: ViewId, status: Statuses): Lead | undefined {
+const mainLayer: Partial<Record<ViewId, LayerId>> = { sky: 'flights', sea: 'ships', cameras: 'cameras', fire: 'karhutla', rain: 'reports' }
+
+export function leadFor(view: ViewId, status: Statuses, online = true): Lead | undefined {
+  const main = mainLayer[view]
+  if (main && !online && status[main]?.count === undefined) return { layer: main, title: 'You are offline', sub: 'This loads by itself when you are back' }
   const count = (id: LayerId) => status[id]?.count
   const { flights, ships, cameras, karhutla } = status
   if (view === 'sky') {
     if (dead(flights)) return { layer: 'flights', title: 'Planes cannot be shown right now', sub: 'The source is not answering' }
     if (flights?.count === undefined) return undefined
     const above = count('satellites')
-    return { layer: 'flights', title: `${plural(flights.count, 'plane')} on this map`, sub: above === undefined ? 'Pick one to see where it goes' : `${plural(above, 'bright satellite')} above it, pick one to see where it goes` }
+    return { layer: 'flights', title: `${plural(flights.count, 'plane')} on this map`, sub: !above ? 'Pick one to see where it goes' : `${plural(above, 'bright satellite')} above it, pick one to see where it goes` }
   }
   if (view === 'sea') {
     if (dead(ships)) return { layer: 'ships', title: 'Ships cannot be shown right now', sub: 'The source is not answering, the sea is not empty' }

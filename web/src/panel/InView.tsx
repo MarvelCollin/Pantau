@@ -6,13 +6,14 @@ import { useStore } from '../state/store'
 import { More } from '../ui/Detail'
 import { ListRow } from '../ui/ListRow'
 import { LayerMark } from '../ui/Mark'
+import { useOpen } from './memory'
 import styles from './Home.module.css'
 
 const SHORT = 5
 
 function Group({ group }: { group: ViewGroup }) {
   const select = useStore((s) => s.select)
-  const [all, setAll] = useState(false)
+  const [all, setAll] = useOpen(`view:${group.layer}`)
   const items = all ? group.items : group.items.slice(0, SHORT)
   return (
     <section aria-label={layerInfo(group.layer).label}>
@@ -23,9 +24,9 @@ function Group({ group }: { group: ViewGroup }) {
           </li>
         ))}
       </ul>
-      {items.length < group.items.length && (
-        <button type="button" className={styles.more} onClick={() => setAll(true)}>
-          Show {group.items.length - items.length} more, {layerInfo(group.layer).label.toLowerCase()}
+      {group.items.length > SHORT && (
+        <button type="button" className={styles.more} aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? 'Show less' : `Show ${group.items.length - items.length} more`}, {layerInfo(group.layer).label.toLowerCase()}
         </button>
       )}
     </section>
@@ -58,9 +59,9 @@ function Items() {
 }
 
 export function InView() {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useOpen('view')
   return (
-    <More label="List what is in view" onToggle={setOpen}>
+    <More label="List what is in view" open={open} onToggle={setOpen}>
       {open && <Items />}
     </More>
   )

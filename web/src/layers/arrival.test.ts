@@ -16,6 +16,20 @@ test('a short hop at low level still counts as cruising', () => {
   assert.equal(phaseOf({ at: [115.7, -8.6], altFt: 9000, ground: false, speedKt: 230, vertFpm: 0 }, { from: [115.17, -8.75], to: [116.28, -8.76] }), 'cruising')
 })
 
+test('a small bump in cruise is not a descent or a climb', () => {
+  const long: Leg = { from: [110.46, 19.93], to: [174.79, -37.01] }
+  const state = { at: [125, 2] as [number, number], altFt: 35_000, ground: false, speedKt: 470 }
+  assert.equal(phaseOf({ ...state, vertFpm: -900 }, long), 'cruising')
+  assert.equal(phaseOf({ ...state, vertFpm: 900 }, long), 'cruising')
+})
+
+test('the last minutes count down to the runway', () => {
+  const near = (km: number, altFt: number) => minutesLeft({ at: [124.93, 1.55 - km / 111], altFt, ground: false, speedKt: 145, vertFpm: -700 }, leg, 'jet')
+  assert.equal(near(2, 250), 0)
+  assert.equal(near(20, 4000), 6)
+  assert.equal(near(60, 12_000), 17)
+})
+
 test('distance left never exceeds the route', () => {
   const p = progressOf({ at: [106.5, -6.2], altFt: 1000, ground: false }, leg)
   assert.ok(p.left <= p.total)

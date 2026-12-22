@@ -147,13 +147,14 @@ const places: [Kind, string, number, number, number][] = [
   ['island', 'Java', 109.6, -7.45, 2],
 ]
 
+const LARGEST = new Set(['Jakarta', 'Surabaya', 'Medan', 'Makassar', 'Jayapura'])
 const SHELF = new Set(['Java Sea', 'Arafura Sea'])
 
 export const overviewLabels: FeatureCollection = {
   type: 'FeatureCollection',
   features: [
     ...places.map(([kind, name, lon, lat, rank]) => ({ kind, name, lon, lat, rank, deep: !SHELF.has(name) })),
-    ...cities.map(([name, , lon, lat]) => ({ kind: 'city' as const, name, lon, lat, rank: name === 'Jakarta' ? 1 : 2, deep: false })),
+    ...cities.map(([name, , lon, lat]) => ({ kind: 'city' as const, name, lon, lat, rank: LARGEST.has(name) ? 1 : 2, deep: false })),
     ...neighbours.map(([name, lon, lat]) => ({ kind: 'city' as const, name, lon, lat, rank: 3, deep: false })),
   ].map((p) => ({
     type: 'Feature' as const,

@@ -85,7 +85,7 @@ function VolcanoesLayer() {
       {
         id: 'volcanoes-space',
         type: 'symbol',
-        filter: ['>=', ['get', 'level'], 3],
+        filter: ['>=', ['get', 'level'], 2],
         layout: { 'icon-image': ['concat', 'volcano-l', ['get', 'level']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 2, 0.55, 9, 1.2], 'icon-allow-overlap': true },
         paint: { 'icon-opacity': 0 },
       },
@@ -144,7 +144,7 @@ function Report({ code, name }: { code: string; name: string }) {
         <Section title="Official advice">
           {far.length > 0 && (
             <p>
-              Stay away from the summit. The distances named are <strong className="num">{joined(far.map((km) => `${km} km`))}</strong>, in the directions told below.
+              Stay away from the summit. The {far.length === 1 ? 'distance named is' : 'distances named are'} <strong className="num">{joined(far.map((km) => `${km} km`))}</strong>, {far.length === 1 ? 'as' : 'in the directions'} told below.
             </p>
           )}
           <Prose lang="id">
@@ -182,14 +182,14 @@ function VolcanoDetail({ id }: { id: string }) {
     <>
       <DetailHeader layer="volcanoes" kind={`Volcano, ${level.id}`} title={v.name} subtitle={`${v.regency}, ${v.province}`} />
       <StaleNote layer="volcanoes" />
-      <Lead value={level.id} tone={`var(--lvl-${v.level})`} label={`Level ${v.level} of 4. ${level.means}`} />
+      <Lead value={level.id} tone={`var(--lvl-${v.level})`} label={`Level ${v.level} of 4. ${v.erupting ? 'Keep well away from the closed area.' : level.means}`} />
       {v.erupting && <Notice tone="danger">MAGMA marks this volcano as erupting.</Notice>}
       <Actions>
         <ActionButton
           primary
           onClick={() => {
             useStore.setState({ tilted: true, detent: 'peek', orbiting: v.name })
-            camera.orbit([v.lon, v.lat], 11.8, () => useStore.setState({ orbiting: null }))
+            camera.orbit([v.lon, v.lat], 12.6, () => useStore.setState({ orbiting: null }))
           }}
         >
           <Cube size={18} weight="bold" aria-hidden="true" />

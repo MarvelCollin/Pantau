@@ -148,7 +148,7 @@ function reportStories(reports: Report[], now: number): Story[] {
         layer: 'reports',
         id: newest.id,
         weight: Math.min(95, 44 + list.length * 6),
-        title: `Flood in ${place}`,
+        title: `Flood ${place}`,
         sub: `${plural(list.length, 'report')} from people there, ${formatAgo(newest.time, now)}`,
         tone: 'var(--c-reports)',
       }

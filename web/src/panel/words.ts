@@ -2,7 +2,7 @@ import type { LayerId } from '../layers/registry'
 
 export const layerWords: Record<LayerId, string[]> = {
   quakes: ['gempa', 'gempa bumi', 'earthquake', 'quake', 'tsunami', 'bmkg'],
-  volcanoes: ['gunung', 'gunung api', 'gunung berapi', 'volcano', 'erupsi', 'letusan', 'eruption', 'magma'],
+  volcanoes: ['gunung', 'gunung api', 'gunung berapi', 'volcano', 'erupsi', 'letusan', 'meletus', 'eruption', 'magma'],
   flights: ['pesawat', 'penerbangan', 'plane', 'flight', 'aircraft', 'bandara', 'airport', 'helikopter', 'helicopter'],
   ships: ['kapal', 'kapal laut', 'ship', 'boat', 'ferry', 'feri', 'pelni'],
   satellites: ['satelit', 'satellite'],
@@ -17,6 +17,9 @@ export const layerWords: Record<LayerId, string[]> = {
 }
 
 export const placeWords: Record<string, string[]> = {
+  Java: ['jawa'],
+  Sumatra: ['sumatera'],
+  'Lake Toba': ['danau toba', 'toba'],
   Yogyakarta: ['jogja', 'jogjakarta', 'yogya', 'diy'],
   Solo: ['surakarta'],
   Jakarta: ['jkt', 'ibu kota'],
@@ -63,7 +66,6 @@ export const regions: [name: string, what: string, lon: number, lat: number, zoo
   ['Komodo', 'Island, Nusa Tenggara Timur', 119.5, -8.55, 9.6],
   ['Sumba', 'Island, Nusa Tenggara Timur', 119.95, -9.75, 8],
   ['Java', 'Island, Jawa', 110.2, -7.3, 6.2],
-  ['Jawa', 'Island', 110.2, -7.3, 6.2],
   ['Sumatra', 'Island', 101.5, -0.3, 5],
   ['Kalimantan', 'Island', 114, -0.6, 5.3],
   ['Sulawesi', 'Island', 121, -2, 5.6],
@@ -75,7 +77,6 @@ export const regions: [name: string, what: string, lon: number, lat: number, zoo
   ['Mentawai', 'Islands, Sumatera Barat', 99.3, -2, 7.6],
   ['Nias', 'Island, Sumatera Utara', 97.6, 1.1, 8.6],
   ['Lake Toba', 'Danau Toba, Sumatera Utara', 98.85, 2.65, 9.4],
-  ['Danau Toba', 'Lake, Sumatera Utara', 98.85, 2.65, 9.4],
   ['Raja Ampat', 'Islands, Papua Barat Daya', 130.6, -0.6, 8.4],
   ['Sunda Strait', 'Selat Sunda', 105.5, -6.1, 8.6],
   ['Aceh', 'Province', 96.8, 4.3, 7.4],

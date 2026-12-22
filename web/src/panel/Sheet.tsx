@@ -100,10 +100,6 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
   }, [])
 
   useEffect(() => {
-    body.current?.scrollTo({ top: 0 })
-  }, [contentKey])
-
-  useEffect(() => {
     if (detent !== 'full') body.current?.scrollTo({ top: 0 })
   }, [detent])
 

@@ -8,7 +8,7 @@ import { SearchInput, SearchResults, useSearch } from './Search'
 import { setOpenArea } from './usePanel'
 import styles from './SidePanel.module.css'
 
-export function SidePanel({ contentKey, children }: { contentKey: string; children: ReactNode }) {
+export function SidePanel({ children }: { children: ReactNode }) {
   const searching = useStore((s) => s.searching)
   const setSearching = useStore((s) => s.setSearching)
   const player = useTimeline((s) => s.height)
@@ -31,7 +31,7 @@ export function SidePanel({ contentKey, children }: { contentKey: string; childr
 
   useEffect(() => {
     body.current?.scrollTo({ top: 0 })
-  }, [contentKey, searching])
+  }, [searching])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { defaultLayers, layerIds, type LayerId } from '../layers/registry'
+import { readAddress, writeAddress } from '../map/address'
 import { camera, type View } from '../map/camera'
 import type { ThemeChoice, ThemeName } from '../theme'
 
@@ -23,6 +24,8 @@ export type Selection = ItemSelection | { kind: 'point'; lat: number; lon: numbe
 export interface Pick extends ItemSelection {
   title: string
   level?: number
+  shape?: string
+  at?: number
 }
 
 export interface ViewState {
@@ -36,7 +39,7 @@ export interface AirportFilter {
   label: string
 }
 
-export type Route = 'home' | 'layers' | 'about'
+export type Route = 'home' | 'layers' | 'about' | 'airport'
 export type Detent = 'peek' | 'half' | 'full'
 export type Follow = 'off' | 'on' | 'paused'
 
@@ -73,7 +76,7 @@ interface Store {
   setSearching: (on: boolean, asPage?: boolean) => void
   setFollow: (follow: Follow) => void
   setTilted: (on: boolean) => void
-  setAirportFilter: (filter: AirportFilter | null) => void
+  openAirport: (filter: AirportFilter) => void
   setStatus: (id: LayerId, status: LayerStatus) => void
   setView: (view: ViewState) => void
 }
@@ -140,25 +143,41 @@ interface Entry {
   pantau: Page
   depth: number
   view?: View
+  detent?: Detent
+  airport?: AirportFilter
+  listDepth?: number
 }
 
 function entry(): Entry {
   const state = history.state as Partial<Entry> | null
-  return { pantau: state?.pantau ?? 'base', depth: state?.depth ?? 0, view: state?.view }
+  return { ...state, pantau: state?.pantau ?? 'base', depth: state?.depth ?? 0 }
 }
 
 function writeUrl(enabled: LayerId[], selection: Selection) {
   history.replaceState(entry(), '', buildUrl(enabled, selection))
 }
 
-function step(page: Page, url: string) {
-  if (entry().depth === 0) camera.touched = false
-  history.replaceState({ ...entry(), view: camera.view } satisfies Entry, '')
-  history.pushState({ pantau: page, depth: entry().depth + 1 } satisfies Entry, '', url)
+function step(page: Page, url: string, detent: Detent, list?: AirportFilter) {
+  const from = entry()
+  if (from.depth === 0 || from.airport) camera.touched = false
+  history.replaceState({ ...from, view: camera.view, detent } satisfies Entry, '')
+  const depth = from.depth + 1
+  const airport = list ?? from.airport
+  history.pushState({ pantau: page, depth, ...(airport ? { airport, listDepth: list ? depth : from.listDepth } : {}) } satisfies Entry, '', url)
 }
 
-function swap(page: Page, url: string) {
-  history.replaceState({ ...entry(), pantau: page } satisfies Entry, '', url)
+function toList(url: string): boolean {
+  const { depth, listDepth } = entry()
+  if (listDepth === undefined || depth <= listDepth) return false
+  closing = true
+  history.replaceState(entry(), '', url)
+  history.go(listDepth - depth)
+  return true
+}
+
+function swap(page: Page, url: string, list?: AirportFilter) {
+  const { depth, view } = entry()
+  history.replaceState({ pantau: page, depth, view, ...(list ? { airport: list, listDepth: depth } : {}) } satisfies Entry, '', url)
 }
 
 let closing = false
@@ -177,6 +196,7 @@ function withLayerOf(enabled: LayerId[], selection: Selection): LayerId[] {
 
 const firstChoice = readChoice()
 const firstSelection = readSelection()
+const firstEntry = entry()
 const firstLayers = withLayerOf(readLayers(), firstSelection)
 applyTheme(resolveTheme(firstChoice))
 
@@ -187,14 +207,14 @@ export const useStore = create<Store>((set, get) => ({
   selection: firstSelection,
   arrival: firstSelection ? { key: selectionKey(firstSelection), zoom: location.hash.includes('view=') ? undefined : -1 } : null,
   picks: [],
-  route: 'home',
+  route: firstEntry.pantau === 'panel' && firstEntry.airport ? 'airport' : 'home',
   detent: firstSelection ? 'half' : 'peek',
   searching: false,
   follow: 'off',
   tilted: false,
   orbiting: null,
   bearing: 0,
-  airportFilter: null,
+  airportFilter: firstEntry.airport ?? null,
   status: {},
   view: null,
   setTheme: (choice) => {
@@ -236,17 +256,26 @@ export const useStore = create<Store>((set, get) => ({
     const url = buildUrl(enabled, selection)
     const page = entry().pantau
     if (!selection) {
-      if (open) toBase(url)
-      else writeUrl(enabled, null)
-    } else if (page === 'panel') swap('detail', url)
-    else if (page === 'base' || selectionKey(previous) !== key) step('detail', url)
-    else swap('detail', url)
+      if (!open) writeUrl(enabled, null)
+      else if (!toList(url)) toBase(url)
+    } else if (page === 'panel' && !entry().airport) {
+      set({ airportFilter: null })
+      swap('detail', url)
+    } else if (page !== 'detail' || selectionKey(previous) !== key) step('detail', url, detent)
   },
   offer: (picks) => {
     const url = buildUrl(get().enabled, null)
     set({ selection: null, arrival: null, follow: 'off', picks, detent: 'half', searching: false })
-    if (entry().pantau === 'panel') swap('panel', url)
-    else step('panel', url)
+    if (entry().pantau === 'panel' && !entry().airport) swap('panel', url)
+    else step('panel', url, get().detent)
+  },
+  openAirport: (airportFilter) => {
+    const { enabled: before, detent } = get()
+    const enabled: LayerId[] = before.includes('flights') ? before : [...before, 'flights']
+    set({ airportFilter, enabled, route: 'airport', selection: null, arrival: null, follow: 'off', picks: [], searching: false, detent: 'half' })
+    const url = buildUrl(enabled, null)
+    if (entry().pantau === 'base') step('panel', url, detent, airportFilter)
+    else swap('panel', url, airportFilter)
   },
   arrived: (key) => {
     const { arrival } = get()
@@ -256,9 +285,10 @@ export const useStore = create<Store>((set, get) => ({
   },
   open: (route) => {
     const url = buildUrl(get().enabled, null)
-    set({ route, selection: null, arrival: null, follow: 'off', picks: [], searching: false, detent: route === 'about' ? 'full' : 'half' })
+    const { detent } = get()
+    set({ route, airportFilter: null, selection: null, arrival: null, follow: 'off', picks: [], searching: false, detent: route === 'about' ? 'full' : 'half' })
     if (route === 'home') toBase(url)
-    else if (entry().pantau === 'base') step('panel', url)
+    else if (entry().pantau === 'base') step('panel', url, detent)
     else swap('panel', url)
   },
   setDetent: (detent) => set({ detent }),
@@ -266,12 +296,11 @@ export const useStore = create<Store>((set, get) => ({
     if (get().searching === searching) return
     set({ searching })
     if (!asPage) return
-    if (searching) step('panel', buildUrl(get().enabled, get().selection))
+    if (searching) step('panel', buildUrl(get().enabled, get().selection), get().detent)
     else if (entry().pantau === 'panel') history.back()
   },
   setFollow: (follow) => set(follow === 'on' ? { follow, detent: 'peek' } : { follow }),
   setTilted: (tilted) => set({ tilted }),
-  setAirportFilter: (airportFilter) => set({ airportFilter }),
   setStatus: (id, status) => {
     const current = get().status[id]
     const same =
@@ -296,29 +325,35 @@ darkQuery.addEventListener('change', () => {
 
 window.addEventListener('popstate', () => {
   const state = useStore.getState()
-  const selection = closing ? null : readSelection()
+  const closed = closing
+  const selection = closed ? null : readSelection()
   closing = false
-  const { pantau, depth, view } = entry()
+  const typed = history.state === null ? readAddress(location.hash) : null
+  const { pantau, depth, view, detent, airport } = entry()
   const enabled = withLayerOf(state.enabled, selection)
+  const onList = pantau === 'panel' && !!airport
+  const route = onList ? 'airport' : pantau === 'base' ? 'home' : state.route
   const moved = selectionKey(selection) !== selectionKey(state.selection)
   const returns = !!view && !camera.touched
   useStore.setState({
     enabled,
     searching: false,
     picks: [],
-    ...(pantau === 'base' ? { route: 'home' as const } : {}),
+    airportFilter: airport ?? null,
+    route,
     ...(moved
       ? {
           selection,
           follow: 'off' as const,
           arrival: selection ? { key: selectionKey(selection), zoom: view ? undefined : -1 } : null,
-          detent: selection ? ('half' as const) : ('peek' as const),
         }
       : {}),
+    ...(moved || closed || route !== state.route ? { detent: selection || onList || (closed && detent === 'full') ? ('half' as const) : (detent ?? 'peek') } : {}),
   })
-  if (returns) camera.back(view)
+  if (typed) camera.back([...typed.center, typed.zoom])
+  else if (returns) camera.back(view)
   if (depth === 0) camera.touched = false
   const here = camera.view
-  const hash = here ? `#view=${here[2].toFixed(2)}/${here[1].toFixed(4)}/${here[0].toFixed(4)}` : location.hash
+  const hash = here ? writeAddress({ center: [here[0], here[1]], zoom: here[2], bearing: 0, pitch: 0 }) : location.hash
   history.replaceState(entry(), '', `${buildUrl(enabled, selection).split('#')[0]}${hash}`)
 })

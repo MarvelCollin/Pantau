@@ -21,6 +21,7 @@ export type Target =
   | { kind: 'item'; layer: LayerId; id: string }
   | { kind: 'place'; lat: number; lon: number; zoom: number }
   | { kind: 'layer'; layer: LayerId }
+  | { kind: 'layerAt'; layer: LayerId; lat: number; lon: number; zoom: number }
   | { kind: 'airport'; filter: AirportFilter; lat: number; lon: number }
 
 export interface Result {
@@ -52,7 +53,7 @@ function layerResults(q: string): Result[] {
 function placeResults(q: string): Result[] {
   const out: Result[] = []
   for (const [name, what, lon, lat, zoom] of regions) {
-    const score = matchScore(q, name)
+    const score = bestScore(q, [name, ...(placeWords[name] ?? [])])
     if (score) out.push({ key: `region-${name}`, layer: null, label: name, hint: what, score: score + 3, target: { kind: 'place', lat, lon, zoom } })
   }
   for (const [name, region, lon, lat] of towns) {
@@ -60,6 +61,34 @@ function placeResults(q: string): Result[] {
     if (score) out.push({ key: `town-${name}`, layer: null, label: name, hint: region === name ? 'City' : region, score: score + 2, target: { kind: 'place', lat, lon, zoom: 10 } })
   }
   return out
+}
+
+const topicNames: Partial<Record<LayerId, string>> = { weather: 'Weather', air: 'Air quality', cameras: 'Road cameras', karhutla: 'Forest fires', reports: 'Citizen reports', quakes: 'Earthquakes', volcanoes: 'Volcanoes', flights: 'Flights', ships: 'Ships' }
+
+function topicOf(words: string): LayerId | undefined {
+  const [best] = Object.entries(layerWords)
+    .map(([id, list]) => ({ id: id as LayerId, score: bestScore(words, list) }))
+    .sort((a, b) => b.score - a.score)
+  return best.score >= 80 ? best.id : undefined
+}
+
+function topicResults(q: string): Result[] {
+  const words = fold(q).split(' ')
+  if (words.length < 2) return []
+  for (let cut = words.length - 1; cut > 0; cut--) {
+    const halves = [words.slice(0, cut).join(' '), words.slice(cut).join(' ')]
+    for (const [topic, where] of [halves, [...halves].reverse()]) {
+      const layer = topicOf(topic)
+      const name = layer && topicNames[layer]
+      const place = placeResults(where).sort((a, b) => b.score - a.score)[0]
+      if (!layer || !name || !place || place.score < 80 || place.target.kind !== 'place') continue
+      const { lat, lon, zoom } = place.target
+      const target: Target = layer === 'weather' ? place.target : { kind: 'layerAt', layer, lat, lon, zoom: Math.min(zoom, 9) }
+      return [{ key: `topic-${layer}-${place.key}`, layer, label: `${name} in ${place.label}`, hint: place.hint, score: 97, target }]
+    }
+  }
+  const layer = words.map(topicOf).find((id) => id !== undefined)
+  return layer ? [{ key: `layer-${layer}`, layer, label: `Show ${layerInfo(layer).label.toLowerCase()}`, hint: layerInfo(layer).hint, score: 45, target: { kind: 'layer', layer } }] : []
 }
 
 function volcanoResults(q: string): Result[] {
@@ -179,8 +208,9 @@ function top(list: Result[], count = PER_KIND): Result[] {
 export function localResults(text: string): Result[] {
   const q = text.trim()
   if (fold(q).length < 2) return []
-  const found = [layerResults, placeResults, volcanoResults, flightResults, quakeResults, reportResults, cameraResults, shipResults, satelliteResults]
+  const found = [layerResults, topicResults, placeResults, volcanoResults, flightResults, quakeResults, reportResults, cameraResults, shipResults, satelliteResults]
     .flatMap((find) => top(find(q)))
+    .filter((r, i, all) => all.findIndex((o) => o.key === r.key) === i)
   const best = Math.max(0, ...found.map((r) => r.score))
   return found
     .filter((r) => r.target.kind !== 'place' || r.score >= 56 || best < 88)

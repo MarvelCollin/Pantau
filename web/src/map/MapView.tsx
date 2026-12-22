@@ -5,6 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { prefersReducedMotion } from '../lib/motion'
 import { useStore, type Pick } from '../state/store'
 import { MapTooltip, type TooltipState } from '../ui/MapTooltip'
+import { readAddress, writeAddress } from './address'
 import { applyBasemap, buildStyle } from './basemap'
 import { INDONESIA, camera } from './camera'
 import { MapContext, interactiveLayers } from './context'
@@ -17,7 +18,14 @@ setWorkerUrl(workerUrl)
 
 const TERRAIN_ZOOM = 7.5
 const TERRAIN_PITCH = 20
-const SLOW_FRAME_MS = 24
+const HORIZON_ZOOM = 6
+const TERRAIN_LIFT = 1.35
+const ORBIT_LIFT = 1.9
+const MAX_PITCH = 80
+const ADDRESS_REST_MS = 250
+const SMALL_NAMES = ['label_village', 'label_other', 'label_town']
+const SLOW_FRAME_MS = 34
+const SLOW_ORBIT_MS = 80
 const MAX_PICKS = 8
 const VIEW_EVERY_MS = 1000
 const DOUBLE_TAP_MS = 260
@@ -49,28 +57,21 @@ function hitsAt(map: MapLibre, e: MapMouseEvent, reach: number): Hit[] {
     }
     const key = `${layer}:${id}`
     const known = found.get(key)
-    if (!known || known.distance > distance) found.set(key, { kind: 'item', layer, id: String(id), title: String(feature.properties?.title ?? id), level: feature.properties?.level, distance })
+    if (!known || known.distance > distance) found.set(key, { kind: 'item', layer, id: String(id), title: String(feature.properties?.title ?? id), level: feature.properties?.level, ...(layer === 'reports' ? { shape: String(feature.properties?.icon).split('-')[0], at: feature.properties?.at } : {}), distance })
   }
   return [...found.values()].sort((a, b) => a.distance - b.distance)
 }
 
-function startCamera(): { center: [number, number]; zoom: number } | null {
-  const match = /view=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/.exec(location.hash)
-  if (!match) return null
-  const [zoom, lat, lon] = match.slice(1).map(Number)
-  if (![zoom, lat, lon].every(Number.isFinite) || Math.abs(lat) > 85) return null
-  return { center: [lon, lat], zoom }
-}
-
-const openedAt = startCamera()
+const openedAt = readAddress(location.hash)
 
 function touchLike(event: MouseEvent): boolean {
   return (event as PointerEvent).pointerType === 'touch' || matchMedia('(pointer: coarse)').matches
 }
 
 function tapEmpty(lon: number, lat: number) {
-  const { selection, picks, select } = useStore.getState()
-  camera.touched = true
+  const { selection, picks, select, follow } = useStore.getState()
+  if (follow === 'on' || camera.justStopped) return
+  camera.touched = !camera.onStage
   if (selection?.kind === 'item' || picks.length > 0) select(null)
   else select({ kind: 'point', lat, lon })
 }
@@ -104,10 +105,11 @@ export function MapView({ children }: { children: ReactNode }) {
       style: buildStyle(useStore.getState().theme),
       center: from?.center ?? [118, -2.5],
       zoom: from?.zoom ?? 3,
+      bearing: from?.bearing ?? 0,
+      pitch: from?.pitch ?? 0,
       minZoom: 1.6,
       maxZoom: 17.5,
-      maxPitch: 75,
-      hash: 'view',
+      maxPitch: MAX_PITCH,
       attributionControl: false,
       fadeDuration: 0,
       pixelRatio: Math.min(devicePixelRatio, 2),
@@ -128,6 +130,18 @@ export function MapView({ children }: { children: ReactNode }) {
       const c = instance.getCenter()
       useStore.getState().setView({ center: [c.lng, c.lat], zoom: instance.getZoom(), bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] })
     }
+    let addressTimer = 0
+    const writeSoon = () => {
+      clearTimeout(addressTimer)
+      addressTimer = window.setTimeout(
+        () => {
+          const { lng, lat } = instance.getCenter()
+          const url = location.pathname + location.search + writeAddress({ center: [lng, lat], zoom: instance.getZoom(), bearing: instance.getBearing(), pitch: instance.getPitch() })
+          history.replaceState(history.state, '', url)
+        },
+        ADDRESS_REST_MS,
+      )
+    }
     const publishSoon = () => {
       clearTimeout(publishTimer)
       const wait = camera.gliding ? VIEW_EVERY_MS - (performance.now() - publishedAt) : 0
@@ -139,7 +153,8 @@ export function MapView({ children }: { children: ReactNode }) {
     const updateTerrain = () => {
       const wanted = !terrainOff && instance.getPitch() > TERRAIN_PITCH && instance.getZoom() >= TERRAIN_ZOOM
       const has = !!instance.getTerrain()
-      if (wanted && !has) instance.setTerrain({ source: 'terrain-dem', exaggeration: 1.35 })
+      const lift = useStore.getState().orbiting ? ORBIT_LIFT : (instance.getTerrain()?.exaggeration ?? TERRAIN_LIFT)
+      if (wanted && instance.getTerrain()?.exaggeration !== lift) instance.setTerrain({ source: 'terrain-dem', exaggeration: lift })
       else if (!wanted && has && !instance.isMoving()) instance.setTerrain(null)
     }
 
@@ -153,7 +168,7 @@ export function MapView({ children }: { children: ReactNode }) {
       if (frames.length < 60) return
       const mean = frames.reduce((sum, ms) => sum + ms, 0) / frames.length
       frames.length = 0
-      if (mean > SLOW_FRAME_MS) {
+      if (mean > (useStore.getState().orbiting ? SLOW_ORBIT_MS : SLOW_FRAME_MS)) {
         terrainOff = true
         updateTerrain()
       }
@@ -164,11 +179,14 @@ export function MapView({ children }: { children: ReactNode }) {
       instance.addSource('selection', { type: 'geojson', data: emptyCollection })
       publish()
       setMap(instance)
+      if (from && from.pitch > 12) useStore.setState({ tilted: true, bearing: from.bearing })
       if (!from && !useStore.getState().selection) camera.fit(INDONESIA, 1500)
     })
     instance.on('moveend', () => {
       publishSoon()
-      if (!camera.gliding) updateTerrain()
+      if (!camera.gliding) writeSoon()
+      updateTerrain()
+      container.current?.toggleAttribute('data-horizon', instance.getZoom() >= HORIZON_ZOOM && instance.getPitch() > TERRAIN_PITCH)
     })
     instance.on('rotateend', () => {
       const bearing = Math.round(instance.getBearing())
@@ -200,6 +218,7 @@ export function MapView({ children }: { children: ReactNode }) {
 
     return () => {
       clearTimeout(publishTimer)
+      clearTimeout(addressTimer)
       clearTimeout(emptyTap)
       setMap(null)
       camera.detach()
@@ -234,6 +253,7 @@ export function MapView({ children }: { children: ReactNode }) {
   const orbiting = useStore((s) => s.orbiting !== null)
   useEffect(() => {
     if (map?.getLayer('selection-ring')) map.setLayoutProperty('selection-ring', 'visibility', orbiting ? 'none' : 'visible')
+    for (const id of SMALL_NAMES) if (map?.getLayer(id)) map.setLayoutProperty(id, 'visibility', orbiting ? 'none' : 'visible')
   }, [map, orbiting])
 
   const firstTilt = useRef(true)

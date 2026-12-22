@@ -9,5 +9,10 @@
   position: absolute;
   inset: 0;
   background: var(--space);
+  transition: background-color var(--med) var(--ease);
+}
+
+.map[data-horizon] {
+  background: var(--horizon);
 }
 

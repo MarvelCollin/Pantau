@@ -34,7 +34,7 @@ const legends: Partial<Record<LayerId, Item[]>> = {
   quakes: [
     { shape: 'dot', color: c('quakes'), label: 'M 3', size: 14 },
     { shape: 'dot', color: c('quakes'), label: 'M 5', size: 30 },
-    { shape: 'dot', color: c('quakes'), label: 'M 7', size: 44 },
+    { shape: 'dot', color: c('quakes'), label: 'M 7', size: 58 },
     { shape: 'dot', color: c('quakes'), label: 'Older than a day', size: 18, faded: true },
   ],
   volcanoes: [
@@ -54,7 +54,7 @@ const legends: Partial<Record<LayerId, Item[]>> = {
     { shape: 'dot', color: 'var(--muted)', label: 'Volcano heat', size: 14 },
   ],
   smoke: [
-    { shape: 'dot', color: 'var(--lvl-4)', label: 'Large fire area', size: 20 },
+    { shape: 'dot', color: 'var(--lvl-4)', label: 'Large fire area', size: 34 },
     { shape: 'dots', color: c('smoke'), label: 'Path in 24 hours' },
     { shape: 'haze', color: '', label: 'Smoke in the air' },
   ],

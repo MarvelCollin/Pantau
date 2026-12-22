@@ -37,6 +37,12 @@ function useLocate(say: (text: string) => void) {
   return { locate, busy }
 }
 
+function showCountry() {
+  const { follow, setFollow } = useStore.getState()
+  if (follow === 'on') setFollow('paused')
+  camera.fit(INDONESIA)
+}
+
 function FollowChip() {
   useAircraftVersion()
   const follow = useStore((s) => s.follow)
@@ -84,7 +90,7 @@ function OrbitChip() {
 function FilterChip() {
   const filter = useStore((s) => s.airportFilter)
   const on = useStore((s) => s.enabled.includes('flights'))
-  const clear = useStore((s) => s.setAirportFilter)
+  const open = useStore((s) => s.open)
   if (!filter || !on) return null
   return (
     <div className={styles.chip}>
@@ -92,7 +98,7 @@ function FilterChip() {
         <AirplaneTilt size={18} weight="fill" aria-hidden="true" />
         Only flights of {filter.label}
       </span>
-      <button type="button" className={styles.chipEnd} onClick={() => clear(null)} aria-label="Show all flights again">
+      <button type="button" className={styles.chipEnd} onClick={() => open('home')} aria-label="Show all flights again">
         <X size={18} weight="bold" aria-hidden="true" />
       </button>
     </div>
@@ -165,29 +171,29 @@ export function MapUi() {
         </div>
         <div className={styles.buttons} role="group" aria-label="Map controls">
           {Math.abs(bearing) > 1 && (
-            <button type="button" onClick={() => camera.straighten()} aria-label="Turn north up" title="Turn north up">
+            <button type="button" data-slot="north" onClick={() => camera.straighten()} aria-label="Turn north up" title="Turn north up">
               <Compass size={22} weight="bold" aria-hidden="true" style={{ transform: `rotate(${-bearing - 45}deg)` }} />
             </button>
           )}
-          <button type="button" onClick={() => setTilted(!tilted)} aria-pressed={tilted} aria-label="3D view" title="3D view">
+          <button type="button" data-slot="tilt" onClick={() => setTilted(!tilted)} aria-pressed={tilted} aria-label="3D view" title="3D view">
             <span className={styles.tilt} aria-hidden="true">
               3D
             </span>
           </button>
-          <button type="button" onClick={locate} aria-label="Weather where I am" title="Weather where I am" aria-busy={busy} data-busy={busy}>
+          <button type="button" data-slot="locate" onClick={locate} aria-label="Weather where I am" title="Weather where I am" aria-busy={busy} data-busy={busy}>
             <GpsFix size={22} weight="bold" aria-hidden="true" />
           </button>
           {(side || away) && (
-            <button type="button" onClick={() => camera.fit(INDONESIA)} aria-label="Show all of Indonesia" title="Show all of Indonesia">
+            <button type="button" data-slot="country" onClick={showCountry} aria-label="Show all of Indonesia" title="Show all of Indonesia">
               <CornersOut size={22} weight="bold" aria-hidden="true" />
             </button>
           )}
           {side && (
             <>
-              <button type="button" onClick={() => camera.zoomBy(1)} aria-label="Zoom in" title="Zoom in">
+              <button type="button" data-slot="in" onClick={() => camera.zoomBy(1)} aria-label="Zoom in" title="Zoom in">
                 <Plus size={22} weight="bold" aria-hidden="true" />
               </button>
-              <button type="button" onClick={() => camera.zoomBy(-1)} aria-label="Zoom out" title="Zoom out">
+              <button type="button" data-slot="out" onClick={() => camera.zoomBy(-1)} aria-label="Zoom out" title="Zoom out">
                 <Minus size={22} weight="bold" aria-hidden="true" />
               </button>
             </>
