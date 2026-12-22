@@ -17,21 +17,29 @@ A live map of Indonesia built only from free public data. Flights, ships, satell
 
 | Layer | Source | Detail panel |
 |---|---|---|
-| Flights | adsb.lol, adsb.fi | Airline, planned route with progress and arrival estimate, altitude, speed, trail, aircraft photo |
+| Flights | adsb.lol, adsb.fi | Airline, planned route with progress and arrival estimate, altitude, speed, trail, aircraft photo, follow or ride along in 3D |
 | Ships | aisstream.io | Vessel type, speed, course, destination, trail |
 | Satellites | CelesTrak | Height, speed, orbit time, height range, inclination, past and future ground track |
-| Earthquakes | BMKG, USGS | Magnitude, depth, felt reports, tsunami note, BMKG shake map, other quakes nearby |
-| Volcanoes | MAGMA ESDM | Alert level, latest 6 hourly observation report, seismic counts, photo, advice |
+| Earthquakes | BMKG, USGS | Magnitude, depth, felt reports, tsunami note, other quakes nearby |
+| Volcanoes | MAGMA ESDM | Alert level, the mountain in 3D, latest observation report, seismic counts, photo, advice |
 | Fire hotspots | NASA FIRMS | Fire power, confidence, hotspots within 10 km, nearest city |
-| Karhutla | SiPongi+ Kemenhut | Village, district, regency and province, confidence, satellite, hotspot count for the regency, top provinces in the side panel |
-| Smoke drift | SiPongi+, Open-Meteo, CAMS | Where smoke from each fire cluster heads over 24 hours, position at +6, +12 and +24 h with the nearest city, PM2.5 haze cloud you can step through time, surface wind arrows |
+| Karhutla | SiPongi+ Kemenhut | Village, district, regency and province, confidence, satellite, hotspot count for the regency |
+| Smoke drift | SiPongi+, Open-Meteo, CAMS | Where smoke from each large fire area heads over 24 hours, distance to the nearest town, PM2.5 haze you can play through time |
 | Fire crews | SiPongi+ Kemenhut | Manggala Agni field posts, firefighting reports with area put out, ground check findings, field notes |
 | Citizen reports | PetaBencana | Report text, photo, flood depth |
-| Air quality | SiPongi+ AQMS | Hourly ISPU per station with category, health advice and nearest other station, worst stations in the side panel |
+| Air quality | SiPongi+ AQMS | Hourly ISPU per station with category, health advice and nearest other stations |
 | Rain radar and weather | RainViewer, Open-Meteo | Radar loop, current weather, air quality and the next 12 hours for any point you tap |
 | Cameras | Jogja City, Bina Marga, LTA Singapore | 152 live city cameras in Yogyakarta, national road streams and Singapore snapshots, nearby cameras |
 
 Every view has its own link, so the layers you turned on, the map position and the selected item can be shared.
+
+## How it works
+
+* The map fills the screen. Everything else is one panel: a sheet with three heights on a phone, a floating side panel on a laptop.
+* **In Indonesia now** ranks the news: tsunami warnings, eruptions, strong or felt earthquakes, bad air, large fires, floods and aircraft emergencies. The rules are in `web/src/now/stories.ts`.
+* Choosing something never hides it. One camera (`web/src/map/camera.ts`) knows which part of the map is free and keeps the item inside it.
+* Search takes places, flights, airports, volcanoes, cameras and everyday Indonesian words such as gempa or banjir, with typos.
+* Radar and smoke share one time player. Volcanoes open in 3D and planes can be followed.
 
 | Flight with route | Volcano report |
 |---|---|
@@ -54,7 +62,7 @@ api/      Vercel function entry that loads the built server
 design/   Logo sources
 ```
 
-The base map below zoom 5 is drawn from simplified Natural Earth shapes bundled with the app, so the first view loads without any map tiles. Detailed OpenFreeMap vector tiles take over from zoom 5.
+The painted relief for zoom 0 to 6 is baked from Terrain Tiles by `design/relief/bake.py` into `web/public/relief`, one set for day and one for night. OpenFreeMap vector tiles add roads and names from zoom 5, and Mapterhorn heights add shading and 3D ground from zoom 6.
 
 ## Run it locally
 
@@ -68,7 +76,7 @@ npm run dev
 
 Open http://localhost:5173/pantau/. The API runs on http://localhost:8787 and Vite forwards `/pantau/api` to it.
 
-Ships need a free key from [aisstream.io](https://aisstream.io). Sign in with GitHub, create a key, and put it in `.env` as `AISSTREAM_KEY`. Every other layer works without a key.
+Ships need a free key from [aisstream.io](https://aisstream.io). Sign in with GitHub, create a key, and put it in `.env` as `AIS_STREAM_KEY`. aisstream.io says its service ends on 31 December 2026. `AIS_STREAM_URL` lets you point the ship layer at another feed that speaks the same protocol. Every other layer works without a key.
 
 ## Deploying
 
@@ -79,7 +87,7 @@ The project runs on the free Vercel Hobby plan.
 * Pushes that only change Markdown files skip the build.
 * `marvelcollin.com/pantau` is served by a rewrite in the main site's project that points to this project.
 
-To deploy your own copy, import the repo in Vercel, keep the framework set to "Other" (`vercel.json` sets the rest), and add `AISSTREAM_KEY` if you want ships. Then open `/pantau/` on your deployment.
+To deploy your own copy, import the repo in Vercel, keep the framework set to "Other" (`vercel.json` sets the rest), and add `AIS_STREAM_KEY` if you want ships. Then open `/pantau/` on your deployment.
 
 ## Caching and free tier use
 
@@ -92,17 +100,18 @@ There are four layers of cache.
 
 | Endpoint | Fresh for | Browser polls every |
 |---|---|---|
-| `/api/flights/overview` | 45 s | 45 s, below zoom 6 |
-| `/api/flights?lat&lon` | 15 s | 20 s, from zoom 6 |
-| `/api/quakes` | 2 min | 2 min |
-| `/api/ships` | 2 min | 2 min |
+| `/api/flights/overview` | 30 s | 45 s, or 90 s from zoom 6 |
+| `/api/flights?lat&lon` | 12 s | 20 s, from zoom 6 |
+| `/api/quakes`, `/api/ships` | 2 min | 2 min |
 | `/api/reports`, `/api/cameras` | 4 to 5 min | 5 min |
 | `/api/karhutla`, `/api/air` | 15 min | 15 min |
+| `/api/volcanoes` | 30 min | 15 min |
 | `/api/karhutla/smoke` | 90 min | 60 min |
-| `/api/karhutla/crews`, `/api/fires`, `/api/volcanoes` | 30 min | 30 min |
+| `/api/karhutla/crews`, `/api/fires` | 30 min | 30 min |
 | `/api/volcanoes/report` | 30 min | when opened |
+| `/api/satellites` | 6 h | 6 h |
 
-A layer only polls while it is switched on and the tab is visible. Radar, weather, satellites and flight routes are fetched straight from their public APIs in the browser, so they cost nothing on Vercel. Video never passes through the server.
+A layer only polls while it is switched on and the tab is visible. Radar and weather are fetched straight from their public APIs in the browser, so they cost nothing on Vercel. Video never passes through the server.
 
 ## Commands
 
@@ -114,4 +123,4 @@ npm run typecheck   type check both
 
 ## Credits
 
-Data from BMKG, MAGMA ESDM, NASA FIRMS, PetaBencana, adsb.lol, adsb.fi, adsbdb, Planespotters, aisstream.io, CelesTrak, RainViewer, Open-Meteo, BigDataCloud, Bina Marga, LTA Singapore, OpenFreeMap, OpenStreetMap contributors and Natural Earth. Data can be late or wrong. For emergencies follow BMKG, BNPB and local authorities.
+Data from BMKG, MAGMA ESDM, NASA FIRMS, PetaBencana, adsb.lol, adsb.fi, adsbdb, Planespotters, aisstream.io, CelesTrak, RainViewer, Open-Meteo, BigDataCloud, Bina Marga, LTA Singapore, OpenFreeMap, OpenStreetMap contributors, Terrain Tiles by Mapzen and AWS, Mapterhorn and Natural Earth. Data can be late or wrong. For emergencies follow BMKG, BNPB and local authorities.
