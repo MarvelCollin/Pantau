@@ -39,7 +39,7 @@ function useRadarIndex(enabled: boolean) {
     },
     enabled,
     staleTime: 5 * 60_000,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: (query) => (query.state.status === 'error' ? 45_000 : 5 * 60_000),
   })
 }
 
@@ -108,7 +108,7 @@ function WeatherLayer() {
   const position = useTimeline((s) => s.positions.weather)
   const playing = useTimeline((s) => s.playing && s.active === 'weather')
   const current = Math.min(frames.length - 1, track ? Math.round(positionOf(track, position)) : frames.length - 1)
-  const broken = useRadarFrames(map, on, host, frames, current, playing)
+  const { broken, waiting } = useRadarFrames(map, on, host, frames, current, playing)
 
   useEffect(() => {
     if (!on || frames.length === 0) return
@@ -143,9 +143,9 @@ function WeatherLayer() {
   }, [map, on, satelliteKey])
 
   useEffect(() => {
-    const { troubles } = useTimeline.getState()
-    useTimeline.setState({ troubles: { ...troubles, weather: broken ? 'not loaded' : undefined } })
-  }, [broken])
+    const { troubles, waiting: others } = useTimeline.getState()
+    useTimeline.setState({ troubles: { ...troubles, weather: broken ? 'not loaded' : undefined }, waiting: { ...others, weather: waiting } })
+  }, [broken, waiting])
 
   const last = frames.at(-1)
   useLayerStatus('weather', on, query, {

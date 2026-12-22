@@ -7,7 +7,8 @@ import styles from './Timeline.module.css'
 
 const EMIT_MS = 50
 const HOLD_MS = 1400
-const WAIT_MS = 2500
+const WAIT_MS = 15_000
+const STALL_MS = 400
 
 function usePlayback() {
   const playing = useTimeline((s) => s.playing)
@@ -46,9 +47,11 @@ function usePlayback() {
         const step = Math.floor(next)
         if (step > Math.floor(at) && gates[active] && !gates[active](step)) {
           blockedSince ||= now
+          if (!state.stalled && now - blockedSince > STALL_MS) useTimeline.setState({ stalled: true })
           if (now - blockedSince < WAIT_MS) return
         }
         blockedSince = 0
+        if (state.stalled) useTimeline.setState({ stalled: false })
         at = next
       }
       if (now - emitted < EMIT_MS) return
@@ -57,7 +60,10 @@ function usePlayback() {
       emitted = now
     }
     frame = requestAnimationFrame(run)
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      cancelAnimationFrame(frame)
+      useTimeline.setState({ stalled: false })
+    }
   }, [playing, active])
 }
 
@@ -65,6 +71,7 @@ export function Timeline() {
   usePlayback()
   const { tracks, positions, active, playing, play, pause, seek, choose } = useTimeline()
   const trouble = useTimeline((s) => (s.active ? s.troubles[s.active] : undefined))
+  const loading = useTimeline((s) => s.stalled || (!!s.active && !!s.waiting[s.active]))
   const bar = useRef<HTMLDivElement>(null)
   const reduced = useMedia(REDUCED_MOTION)
   const track = active ? tracks[active] : undefined
@@ -96,7 +103,7 @@ export function Timeline() {
     pause()
     seek(active, Math.max(0, Math.min(end, to)))
   }
-  const label = trouble ? trouble : track.smooth ? offsetLabel(offset) : resting || position >= end ? 'latest radar' : offsetLabel(offset)
+  const label = trouble ? trouble : loading ? 'loading the picture' : track.smooth ? offsetLabel(offset) : resting || position >= end ? 'latest radar' : offsetLabel(offset)
 
   return (
     <div ref={bar} className={styles.bar} role="group" aria-label={`${track.label}, choose the time`}>

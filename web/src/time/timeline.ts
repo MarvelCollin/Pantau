@@ -18,6 +18,8 @@ interface Timeline {
   playing: boolean
   height: number
   troubles: Partial<Record<TrackId, string>>
+  waiting: Partial<Record<TrackId, boolean>>
+  stalled: boolean
   setTrack: (id: TrackId, track: Track | null) => void
   choose: (id: TrackId) => void
   seek: (id: TrackId, position: number | undefined) => void
@@ -34,6 +36,8 @@ export const useTimeline = create<Timeline>((set, get) => ({
   playing: false,
   height: 0,
   troubles: {},
+  waiting: {},
+  stalled: false,
   setTrack: (id, track) => {
     const { tracks, positions, active, playing } = get()
     const next = { ...tracks }
