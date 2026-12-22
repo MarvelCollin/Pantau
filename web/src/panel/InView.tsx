@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { camera } from '../map/camera'
 import { layerInfo } from '../layers/registry'
 import { groupsInView, type ViewGroup } from '../map/inView'
+import { matchingView } from '../layers/views'
+import { mainLayer } from '../now/leads'
 import { useStore } from '../state/store'
 import { More } from '../ui/Detail'
 import { ListRow } from '../ui/ListRow'
@@ -39,9 +41,10 @@ function Items() {
   const [groups, setGroups] = useState<ViewGroup[]>([])
 
   useEffect(() => {
+    const shown = matchingView(enabled)
     const read = () => {
       const map = camera.canvasMap
-      if (map && document.visibilityState === 'visible') setGroups(groupsInView(map))
+      if (map && document.visibilityState === 'visible') setGroups(groupsInView(map, shown ? mainLayer[shown] : undefined))
     }
     read()
     const timer = setInterval(read, 5000)
@@ -61,7 +64,7 @@ function Items() {
 export function InView() {
   const [open, setOpen] = useOpen('view')
   return (
-    <More label="List what is in view" open={open} onToggle={setOpen}>
+    <More id="in-view" label="List what is in view" open={open} onToggle={setOpen}>
       {open && <Items />}
     </More>
   )

@@ -45,6 +45,7 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
   const body = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
+  const height = useRef(0)
   const [stops, setStops] = useState<Stops>({ peek: 148, half: 320, full: 600 })
   const shown = stops[detent]
   const shownRef = useRef(shown)
@@ -82,7 +83,13 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
   )
 
   useLayoutEffect(() => {
-    place(shown, false)
+    const el = root.current
+    if (el && painted.current && height.current && height.current !== stops.full) {
+      place(height.current - new DOMMatrixReadOnly(getComputedStyle(el).transform).m42, true)
+      void el.offsetHeight
+    }
+    height.current = stops.full
+    if (drag.current?.mode !== 'sheet') place(shown, false)
     const covered = Math.min(shown, stops.half)
     setOpenArea({ left: 0, bottom: covered, top: SEARCH_SPACE + safeTop() })
     camera.setInsets({ left: 0, right: 0, bottom: covered + (player ? player + PLAYER_GAP : 0), top: SEARCH_SPACE + safeTop() }, calm.current && !busy)

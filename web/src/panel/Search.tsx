@@ -9,7 +9,7 @@ import { queryClient } from '../lib/query'
 import { INDONESIA, camera, type LonLat } from '../map/camera'
 import { useStore } from '../state/store'
 import { LayerMark } from '../ui/Mark'
-import { geoResults, localResults, viewLayers, type GeoHit, type Result } from './results'
+import { flightFeed, geoResults, localResults, missingFlight, viewLayers, type GeoHit, type Result } from './results'
 import styles from './Search.module.css'
 
 const EXAMPLES = ['Jakarta', 'Merapi', 'Garuda', 'Banjir', 'Gempa', 'Malioboro']
@@ -53,16 +53,17 @@ function useResults(text: string) {
   const local = useMemo(() => localResults(text), [text, planes, tick])
   const settled = useSettled(text.trim(), TYPING_MS)
   const strong = local.filter((r) => r.score >= 80).length
+  const wanted = settled.length >= 3 && strong < GEO_BELOW && !FLIGHT_NUMBER.test(settled)
   const geo = useQuery({
     queryKey: ['geocode', settled.toLowerCase()],
     queryFn: ({ signal }) =>
       getJson<{ results?: GeoHit[] }>(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(settled)}&count=10&language=id&countryCode=ID`, signal),
-    enabled: settled.length >= 3 && strong < GEO_BELOW && !FLIGHT_NUMBER.test(settled),
+    enabled: wanted,
     staleTime: 24 * 3600_000,
     placeholderData: keepPreviousData,
   })
   const fresh = settled === text.trim()
-  const far = useMemo(() => (fresh ? geoResults(geo.data?.results ?? [], local) : []), [geo.data, local, fresh])
+  const far = useMemo(() => (fresh && wanted ? geoResults(geo.data?.results ?? [], local) : []), [geo.data, local, fresh, wanted])
   const offline = geo.fetchStatus === 'paused'
   return { results: [...local, ...far], searching: !offline && (!fresh || geo.isFetching), failed: geo.isError, offline }
 }
@@ -90,10 +91,7 @@ function choose(r: Result) {
   else if (target.kind === 'place') store.select({ kind: 'point', lat: target.lat, lon: target.lon }, target.zoom)
   else {
     if (target.kind === 'airport') store.openAirport(target.filter)
-    else {
-      store.setLayers(viewLayers(target.layer))
-      store.open('home')
-    }
+    else store.showLayers(viewLayers(target.layer))
     if (target.kind !== 'airport') camera.touched = true
     if (target.kind === 'layerAt') camera.go([target.lon, target.lat], target.zoom)
     else camera.fit(target.kind === 'layer' ? INDONESIA : boundsAround([target.lon, target.lat], target.filter.code), 1100, 48, 9)
@@ -217,7 +215,7 @@ export function SearchResults({ search }: { search: SearchState }) {
   if (!typed)
     return (
       <div className={styles.start}>
-        <p>Any city or village, a flight number, an airline, a volcano, a street. Indonesian words work too.</p>
+        <p>Any city or village, a flight number, an airline, a volcano, a landmark. Indonesian words work too.</p>
         <div className={styles.examples}>
           {EXAMPLES.map((word) => (
             <button
@@ -242,7 +240,7 @@ export function SearchResults({ search }: { search: SearchState }) {
       </p>
       {results.length === 0 && (
         <p className={styles.empty}>
-          {search.searching ? 'Searching' : search.offline ? 'You are offline. Only saved flights, volcanoes and larger towns can be found.' : search.failed ? 'Place search is not answering. Flights, volcanoes and cities still work.' : FLIGHT_NUMBER.test(text.trim()) ? `${text.trim().toUpperCase()} is not in the air near Indonesia right now.` : `Nothing found for “${text.trim()}”. Check the spelling or try a bigger place nearby.`}
+          {search.searching ? 'Searching' : search.offline ? 'You are offline. Only saved flights, volcanoes and larger towns can be found.' : search.failed ? 'Place search is not answering. Flights, volcanoes and cities still work.' : FLIGHT_NUMBER.test(text.trim()) ? missingFlight(text.trim().toUpperCase(), flightFeed()) : `Nothing found for “${text.trim()}”. Check the spelling or try a bigger place nearby.`}
         </p>
       )}
       <ul ref={list} id={listId} role="listbox" aria-label="Search results" className={styles.list}>

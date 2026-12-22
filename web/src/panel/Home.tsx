@@ -4,8 +4,8 @@ import { refreshLayer } from '../layers/refresh'
 import { layerInfo, layers } from '../layers/registry'
 import { matchingView } from '../layers/views'
 import { formatAgo, plural } from '../lib/format'
+import { prefersReducedMotion } from '../lib/motion'
 import { useOnline } from '../lib/useOnline'
-import { INDONESIA, camera } from '../map/camera'
 import { leadFor, viewTitles } from '../now/leads'
 import { storiesFor, type Story } from '../now/stories'
 import { useNews, type News } from '../now/useNews'
@@ -69,6 +69,7 @@ export function Home() {
   const online = useOnline()
   const list = useRef<HTMLUListElement>(null)
   const [all, setAll] = useOpen(`stories:${view}`)
+  const [, setListed] = useOpen('view')
   const ordered = view && view !== 'overview' ? storiesFor(news.stories, enabled) : news.stories
   const lead = view && (view === 'fire' || ordered.length === 0) ? leadFor(view, status, online) : undefined
   const other = news.stories.filter((s) => !ordered.includes(s))
@@ -77,6 +78,12 @@ export function Home() {
   const short = Math.min(SHOWN - 1, own.length)
   const shown = all ? rest : rest.slice(0, short)
   const plain = !lead && view !== null && view !== 'overview' && view !== 'earth' && ordered.length === 0 && !news.waiting
+
+  const listInView = () => {
+    setListed(true)
+    useStore.getState().setDetent('full')
+    requestAnimationFrame(() => document.getElementById('in-view')?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }))
+  }
 
   const toggleAll = () => {
     setAll(!all)
@@ -92,7 +99,7 @@ export function Home() {
             {viewTitles[view ?? 'overview']}
           </h2>
           {lead ? (
-            <ListRow mark={<LayerMark id={lead.layer} size={30} />} title={lead.title} sub={lead.sub} onClick={() => camera.fit(INDONESIA)} />
+            <ListRow mark={<LayerMark id={lead.layer} size={30} />} title={lead.title} sub={lead.sub} onClick={lead.lists ? listInView : undefined} end={lead.lists && <CaretRight size={16} weight="bold" aria-hidden="true" />} />
           ) : plain ? (
             <div className={styles.waiting} role="status" aria-label="Loading">
               <span className="skeleton" />

@@ -37,8 +37,10 @@
   font-weight: 600;
 }
 
-.examples button:hover {
-  background: var(--panel-press);
+@media (hover: hover) {
+  .examples button:hover {
+    background: var(--panel-press);
+  }
 }
 
 .empty {

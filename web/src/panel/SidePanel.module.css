@@ -67,8 +67,10 @@
   background: none;
 }
 
-.field button:hover {
-  background: var(--panel-press);
+@media (hover: hover) {
+  .field button:hover {
+    background: var(--panel-press);
+  }
 }
 
 .field kbd {

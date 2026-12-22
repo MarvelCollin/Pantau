@@ -37,7 +37,7 @@
 }
 
 .urgent {
-  margin: 2px 0 var(--s1);
+  margin: var(--s2) 0 var(--s1);
   padding: 0 var(--s2);
   border-radius: var(--r-sm);
   background: var(--danger);
@@ -49,7 +49,12 @@
   color: inherit;
 }
 
-.urgent button:hover,
+@media (hover: hover) {
+  .urgent button:hover {
+    background: rgba(0, 0, 0, 0.14);
+  }
+}
+
 .urgent button:active {
   background: rgba(0, 0, 0, 0.14);
 }
@@ -139,9 +144,11 @@
   color: var(--muted);
 }
 
-.link:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+@media (hover: hover) {
+  .link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 
 .top + .stories {

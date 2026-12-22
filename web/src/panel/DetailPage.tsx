@@ -5,6 +5,7 @@ import { references } from '../layers/references'
 import type { LayerId } from '../layers/registry'
 import { PointWeather } from '../layers/weather'
 import { formatAgo } from '../lib/format'
+import { pageTitle } from '../lib/pageTitle'
 import { useNow } from '../lib/useNow'
 import { useStore, type Selection } from '../state/store'
 import styles from './Panel.module.css'
@@ -31,7 +32,7 @@ function Source({ layer }: { layer: LayerId | 'point' }) {
 function ShareButton() {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const share = async () => {
-    const data = { title: document.title, url: location.href }
+    const data = { title: pageTitle(), url: location.href }
     if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.(data)) {
       await navigator.share(data).catch(() => undefined)
       return

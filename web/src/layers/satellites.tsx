@@ -6,6 +6,7 @@ import type { OMMJsonObject } from 'satellite.js'
 import { getJson } from '../lib/api'
 import { formatCoord, formatNumber } from '../lib/format'
 import { unwrap, type LonLat } from '../lib/geo'
+import { oceanAt } from '../lib/ocean'
 import { useNow } from '../lib/useNow'
 import { useMap } from '../map/context'
 import { settle } from '../map/focus'
@@ -184,7 +185,7 @@ function orbitOf(o: OMMJsonObject) {
 
 function overWhat(lon: number, lat: number): string {
   const town = nearestTown([lon, lat])
-  return town.km < 1500 ? `${formatNumber(Math.round(town.km))} km from ${town.name}, ` : ''
+  return town.km < 1500 ? `${formatNumber(Math.round(town.km))} km from ${town.name}, ` : `${oceanAt(lon, lat)}, `
 }
 
 function SatelliteDetail({ id }: { id: string }) {

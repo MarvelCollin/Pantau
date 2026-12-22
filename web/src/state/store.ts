@@ -77,6 +77,7 @@ interface Store {
   setFollow: (follow: Follow) => void
   setTilted: (on: boolean) => void
   openAirport: (filter: AirportFilter) => void
+  showLayers: (layers: LayerId[]) => void
   setStatus: (id: LayerId, status: LayerStatus) => void
   setView: (view: ViewState) => void
 }
@@ -183,6 +184,10 @@ function swap(page: Page, url: string, list?: AirportFilter) {
 let closing = false
 
 function toBase(url: string) {
+  if (closing) {
+    history.replaceState(entry(), '', url)
+    return
+  }
   const { depth } = entry()
   closing = depth > 0
   history.replaceState(entry(), '', url)
@@ -264,10 +269,11 @@ export const useStore = create<Store>((set, get) => ({
     } else if (page !== 'detail' || selectionKey(previous) !== key) step('detail', url, detent)
   },
   offer: (picks) => {
-    const url = buildUrl(get().enabled, null)
+    const { enabled, detent } = get()
+    const url = buildUrl(enabled, null)
     set({ selection: null, arrival: null, follow: 'off', picks, detent: 'half', searching: false })
     if (entry().pantau === 'panel' && !entry().airport) swap('panel', url)
-    else step('panel', url, get().detent)
+    else step('panel', url, detent)
   },
   openAirport: (airportFilter) => {
     const { enabled: before, detent } = get()
@@ -282,6 +288,10 @@ export const useStore = create<Store>((set, get) => ({
     if (!arrival || arrival.key !== key) return null
     set({ arrival: null })
     return arrival
+  },
+  showLayers: (enabled) => {
+    set({ enabled, route: 'home', airportFilter: null, selection: null, arrival: null, follow: 'off', picks: [], searching: false, detent: 'half' })
+    toBase(buildUrl(enabled, null))
   },
   open: (route) => {
     const url = buildUrl(get().enabled, null)

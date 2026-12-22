@@ -31,9 +31,11 @@
   transition: background-color var(--fast) var(--ease);
 }
 
-.round:hover,
-.head > .round:first-child:hover {
-  background: var(--panel-press);
+@media (hover: hover) {
+  .round:hover,
+  .head > .round:first-child:hover {
+    background: var(--panel-press);
+  }
 }
 
 .group {
