@@ -3,20 +3,19 @@ import { ArrowClockwise, ArrowSquareOut, CaretDown } from '@phosphor-icons/react
 import { refreshLayer } from '../layers/refresh'
 import { layerInfo, type LayerId } from '../layers/registry'
 import { formatAgo } from '../lib/format'
+import { setTitle } from '../lib/pageTitle'
+import { SIDE_PANEL, useMedia } from '../lib/useMedia'
 import { useStore } from '../state/store'
 import { LayerMark } from './Mark'
 import styles from './Detail.module.css'
 
-const DEFAULT_TITLE = document.title
-
-export function DetailHeader({ layer, title, subtitle, kind }: { layer: LayerId; title: ReactNode; subtitle?: ReactNode; kind?: string }) {
+export function DetailHeader({ layer, title, subtitle, glance, kind }: { layer: LayerId; title: ReactNode; subtitle?: ReactNode; glance?: string; kind?: string }) {
+  const side = useMedia(SIDE_PANEL)
+  const small = useStore((s) => s.detent === 'peek') && !side
+  const line = (small && glance) || subtitle
   const label = kind ?? layerInfo(layer).one
   useEffect(() => {
-    if (typeof title !== 'string') return
-    document.title = `${title}, ${label.toLowerCase()} | Pantau`
-    return () => {
-      document.title = DEFAULT_TITLE
-    }
+    if (typeof title === 'string') return setTitle('page', `${title}, ${label.toLowerCase()} | Pantau`)
   }, [title, label])
 
   return (
@@ -28,7 +27,7 @@ export function DetailHeader({ layer, title, subtitle, kind }: { layer: LayerId;
       <h2 className={styles.title} id="detail-title" tabIndex={-1}>
         {title}
       </h2>
-      {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
+      {line && <p className={styles.subtitle}>{line}</p>}
     </header>
   )
 }
@@ -134,9 +133,9 @@ export function Prose({ children, lang }: { children: ReactNode; lang?: string }
   )
 }
 
-export function More({ label, children, open, onToggle }: { label: string; children: ReactNode; open?: boolean; onToggle?: (open: boolean) => void }) {
+export function More({ id, label, children, open, onToggle }: { id?: string; label: string; children: ReactNode; open?: boolean; onToggle?: (open: boolean) => void }) {
   return (
-    <details className={styles.more} open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
+    <details id={id} className={styles.more} open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
       <summary>
         {label}
         <CaretDown size={16} weight="bold" aria-hidden="true" />

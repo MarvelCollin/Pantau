@@ -69,6 +69,7 @@ const ROMAN: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6,
 export interface FeltGroup {
   words: string
   scale: string
+  high: number
   places: string[]
 }
 
@@ -89,7 +90,7 @@ export function feltGroups(text: string | undefined): FeltGroup[] {
   const wordsFor = (level: number) => STRENGTH.find(([at]) => at === level)![1]
   return [...groups.values()]
     .sort((a, b) => b.high - a.high || b.low - a.low)
-    .map(({ low, high, scale, places }) => ({ scale, places, words: RANGES[`${low}-${high}`] ?? wordsFor(high) }))
+    .map(({ low, high, scale, places }) => ({ scale, high, places, words: RANGES[`${low}-${high}`] ?? wordsFor(high) }))
 }
 
 export function distancesIn(advice: string | undefined): number[] {

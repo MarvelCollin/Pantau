@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
-import { AirplaneTilt, Compass, CornersOut, GpsFix, Minus, Plus, WifiSlash, X } from '@phosphor-icons/react'
+import { AirplaneTilt, Compass, CornersOut, GpsFix, Minus, Plus, Warning, WifiSlash, X } from '@phosphor-icons/react'
 import { aircraft } from '../layers/aircraft'
 import { flightNumber } from '../layers/airlines'
 import { useAircraftVersion } from '../layers/flights'
 import { refreshLayer } from '../layers/refresh'
 import { layerInfo } from '../layers/registry'
-import { SIDE_PANEL, useMedia } from '../lib/useMedia'
+import { REDUCED_MOTION, SIDE_PANEL, useMedia } from '../lib/useMedia'
 import { useOnline } from '../lib/useOnline'
 import { INDONESIA, camera } from '../map/camera'
+import { AWAY_ZOOM, isStrayed } from '../map/region'
+import { markSeen, useAlerts } from '../now/alerts'
 import { useStore } from '../state/store'
 import { LayerMark } from './Mark'
 import { ScaleBar } from './ScaleBar'
@@ -15,7 +17,6 @@ import { Timeline } from './Timeline'
 import styles from './MapUi.module.css'
 
 const MESSAGE_MS = 6000
-const AWAY_ZOOM = 4.5
 
 function useLocate(say: (text: string) => void) {
   const [busy, setBusy] = useState(false)
@@ -73,12 +74,13 @@ function FollowChip() {
 
 function OrbitChip() {
   const name = useStore((s) => s.orbiting)
+  const still = useMedia(REDUCED_MOTION)
   if (!name) return null
   return (
     <div className={styles.chip}>
       <span className={styles.chipMain}>
         <LayerMark id="volcanoes" size={18} />
-        Circling {name}
+        {still ? `Mountain view of ${name}` : `Circling ${name}`}
       </span>
       <button type="button" className={styles.chipEnd} onClick={() => camera.stopOrbit()} aria-label={`Stop circling ${name}`}>
         <X size={18} weight="bold" aria-hidden="true" />
@@ -101,6 +103,30 @@ function FilterChip() {
       <button type="button" className={styles.chipEnd} onClick={() => open('home')} aria-label="Show all flights again">
         <X size={18} weight="bold" aria-hidden="true" />
       </button>
+    </div>
+  )
+}
+
+function Alerts() {
+  const alerts = useAlerts()
+  const select = useStore((s) => s.select)
+  const [first] = alerts
+  return (
+    <div role="alert" className={first ? `${styles.chip} ${styles.alert}` : 'sr-only'}>
+      {first && (
+        <>
+          <button type="button" className={styles.chipMain} onClick={() => select({ kind: 'item', layer: first.layer, id: first.id }, -1)}>
+            <Warning size={20} weight="fill" aria-hidden="true" />
+            <span>
+              {first.title}
+              <small>{first.sub}</small>
+            </span>
+          </button>
+          <button type="button" className={styles.chipEnd} onClick={() => markSeen([first.key])} aria-label="Hide this warning">
+            <X size={18} weight="bold" aria-hidden="true" />
+          </button>
+        </>
+      )}
     </div>
   )
 }
@@ -139,7 +165,7 @@ export function MapUi() {
   const setTilted = useStore((s) => s.setTilted)
   const bearing = useStore((s) => s.bearing)
   const open = useStore((s) => s.open)
-  const away = useStore((s) => (s.view?.zoom ?? 0) > AWAY_ZOOM)
+  const away = useStore((s) => !!s.view && (s.view.zoom > AWAY_ZOOM || isStrayed(s.view.center)))
 
   useEffect(() => {
     if (!message) return
@@ -150,6 +176,7 @@ export function MapUi() {
   return (
     <div className={styles.area}>
       <div className={styles.north}>
+        <Alerts />
         <Troubles />
         <FollowChip />
         <OrbitChip />

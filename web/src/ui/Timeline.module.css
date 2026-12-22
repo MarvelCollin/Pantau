@@ -46,8 +46,10 @@
   background: none;
 }
 
-.button:hover {
-  background: var(--panel-sunk);
+@media (hover: hover) {
+  .button:hover {
+    background: var(--panel-sunk);
+  }
 }
 
 .button[data-main] {

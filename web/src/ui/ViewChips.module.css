@@ -41,8 +41,10 @@
   flex: none;
 }
 
-.chip:hover {
-  background: var(--panel-press);
+@media (hover: hover) {
+  .chip:hover {
+    background: var(--panel-press);
+  }
 }
 
 .chip[aria-pressed='true'] {

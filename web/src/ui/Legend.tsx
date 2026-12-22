@@ -86,6 +86,10 @@ function Swatch({ item }: { item: Item }) {
         <path d="M2 8h20" stroke={item.color} strokeWidth="3" strokeLinecap="round" strokeDasharray={item.shape === 'dots' ? '0.1 6' : undefined} />
       </svg>
     )
+  if (item.shape === 'dot') {
+    const across = Math.round((item.size ?? 20) * 0.5)
+    return <span className={styles.dot} data-faded={item.faded} style={{ width: across, height: across, background: item.color }} aria-hidden="true" />
+  }
   return <Mark shape={item.shape} color={item.color} size={item.size ?? 20} faded={item.faded} />
 }
 

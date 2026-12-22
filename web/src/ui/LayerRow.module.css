@@ -17,8 +17,10 @@
   transition: background-color var(--fast) var(--ease);
 }
 
-.row:hover {
-  background: var(--panel-sunk);
+@media (hover: hover) {
+  .row:hover {
+    background: var(--panel-sunk);
+  }
 }
 
 .text {

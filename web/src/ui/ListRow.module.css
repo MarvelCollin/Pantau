@@ -13,11 +13,13 @@
   transition: background-color var(--fast) var(--ease);
 }
 
-.row:hover {
-  background: var(--panel-sunk);
+@media (hover: hover) {
+  button.row:hover {
+    background: var(--panel-sunk);
+  }
 }
 
-.row:active {
+button.row:active {
   background: var(--panel-press);
 }
 

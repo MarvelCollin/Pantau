@@ -7,7 +7,8 @@ import type { Report } from '../layers/reports'
 import type { Volcano } from '../layers/volcanoes'
 import { distanceKm } from '../lib/geo.ts'
 import { distressOf, hotspotKey, isTsunamiRisk, reportPlace } from '../layers/facts.ts'
-import { plainPlace } from '../lib/place.ts'
+import { ISPU_TOP, isDoubtful } from '../layers/doubt.ts'
+import { feltGroups, plainPlace } from '../lib/place.ts'
 import { formatAgo, formatNumber, niceName, plural } from '../lib/format.ts'
 
 export interface Story {
@@ -36,9 +37,9 @@ const HOUR = 3600_000
 const DAY = 24 * HOUR
 const BIG_QUAKE = 6.5
 const FRESH_HOURS = 6
+const STRONG_SHAKING = 5
 const REPEAT_COST = 13
 export const URGENT = 110
-const ISPU_TOP = 500
 const FIRE_FLOOR = 10
 const REPORT_WINDOW = 12 * HOUR
 
@@ -55,9 +56,13 @@ function isUnreported(q: Quake, official: Quake[], officialDown: boolean): boole
   return !official.some((o) => Math.abs(o.time - q.time) < 3 * 60_000 && distanceKm([o.lon, o.lat], [q.lon, q.lat]) < 300)
 }
 
+function shookHard(q: Quake): boolean {
+  return (feltGroups(q.felt)[0]?.high ?? 0) >= STRONG_SHAKING
+}
+
 function quakeWeight(q: Quake, hours: number): number {
   const usual = 34 + q.mag * 8 - Math.min(hours, 24) * 1.4 + Math.min(0, 24 - hours) * 0.1
-  if (q.mag < BIG_QUAKE || hours >= 24) return usual
+  if ((q.mag < BIG_QUAKE && !shookHard(q)) || hours >= 24) return usual
   const fresh = 122 + q.mag - Math.min(hours, FRESH_HOURS) * 2
   const faded = Math.max(0, hours - FRESH_HOURS) / (24 - FRESH_HOURS)
   return Math.max(usual, fresh + (usual - fresh) * faded)
@@ -102,9 +107,8 @@ function volcanoStories(volcanoes: Volcano[]): Story[] {
 }
 
 function airStory(stations: AirStation[]): Story[] {
-  const bad = stations.filter((s) => s.ispu > 100).sort((a, b) => b.ispu - a.ispu)
-  const believable = (s: AirStation) => s.ispu <= ISPU_TOP || bad.some((o) => o.id !== s.id && o.province === s.province && o.ispu > 200)
-  const worst = bad.find(believable)
+  const bad = stations.filter((s) => s.ispu > 100 && !isDoubtful(s, stations)).sort((a, b) => b.ispu - a.ispu)
+  const worst = bad[0]
   if (!worst) return []
   return [
     {
@@ -113,7 +117,7 @@ function airStory(stations: AirStation[]): Story[] {
       id: worst.id,
       weight: Math.min(110, 38 + worst.ispu / 6),
       title: `Air is ${airWords[worst.category] ?? 'bad'} in ${niceName(worst.city)}`,
-      sub: `${worst.province ? `${niceName(worst.province)}, ` : ''}${plural(bad.length, 'station')} over the limit`,
+      sub: bad.length > 1 ? `${bad.length - 1} more over the limit in Indonesia` : `${worst.province ? niceName(worst.province) : 'Indonesia'}, the only station over the limit`,
       figure: worst.ispu > ISPU_TOP ? '500+' : String(worst.ispu),
       tone: worst.ispu > 200 ? 'var(--lvl-4)' : 'var(--lvl-3)',
     },

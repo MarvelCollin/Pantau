@@ -70,8 +70,10 @@ button.chipMain + .chipEnd {
   margin-left: 0;
 }
 
-.chipEnd:hover {
-  background: var(--panel-sunk);
+@media (hover: hover) {
+  .chipEnd:hover {
+    background: var(--panel-sunk);
+  }
 }
 
 .chipText {
@@ -82,6 +84,37 @@ button.chipMain + .chipEnd {
   color: var(--action);
   font-weight: 650;
   white-space: nowrap;
+}
+
+.alert {
+  border-radius: var(--r-md, 16px);
+  background: var(--danger);
+  color: var(--panel);
+}
+
+.alert .chipMain {
+  padding: 8px var(--s2) 8px 14px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  line-height: 1.25;
+}
+
+.alert small {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.alert .chipEnd {
+  margin: 0 4px 0 0;
+  color: inherit;
+}
+
+@media (hover: hover) {
+  .alert button:hover {
+    background: rgba(0, 0, 0, 0.14);
+  }
 }
 
 .message {
@@ -123,8 +156,10 @@ button.chipMain + .chipEnd {
   inset: -10px -6px;
 }
 
-.credit:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .credit:hover {
+    text-decoration: underline;
+  }
 }
 
 .time {
@@ -154,8 +189,10 @@ button.chipMain + .chipEnd {
   transition: background-color var(--fast) var(--ease);
 }
 
-.buttons button:hover {
-  background: var(--panel-sunk);
+@media (hover: hover) {
+  .buttons button:hover {
+    background: var(--panel-sunk);
+  }
 }
 
 .buttons button[aria-pressed='true'] {

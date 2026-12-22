@@ -146,12 +146,16 @@
   color: var(--on-brand);
 }
 
-.action:hover {
-  background: var(--panel-press);
+@media (hover: hover) {
+  .action:hover {
+    background: var(--panel-press);
+  }
 }
 
-.action[data-primary='true']:hover {
-  background: color-mix(in srgb, var(--brand) 88%, var(--ink));
+@media (hover: hover) {
+  .action[data-primary='true']:hover {
+    background: color-mix(in srgb, var(--brand) 88%, var(--ink));
+  }
 }
 
 .action[aria-pressed='true'] {
@@ -191,8 +195,10 @@
   text-decoration: none;
 }
 
-.external:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .external:hover {
+    text-decoration: underline;
+  }
 }
 
 .notice {

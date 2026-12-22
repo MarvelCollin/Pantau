@@ -12,6 +12,16 @@
   color: var(--muted);
 }
 
+.dot {
+  flex: none;
+  margin: 0 3px;
+  border-radius: 50%;
+}
+
+.dot[data-faded='true'] {
+  opacity: 0.45;
+}
+
 .haze {
   width: 24px;
   height: 14px;

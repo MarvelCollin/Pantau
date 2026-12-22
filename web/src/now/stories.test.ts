@@ -47,6 +47,13 @@ test('the quiet state falls back on the newest BMKG quake', () => {
   assert.equal(latestQuake([quake({ id: 'old', time: now - 9e6 }), quake({ id: 'new', time: now - 1e5 }), quake({ id: 'usgs', source: 'USGS', time: now })])?.id, 'new')
 })
 
+test('a quake that shook people hard stays above an erupting volcano all day', () => {
+  const shaken = quake({ id: 'shaken', mag: 5.6, felt: 'V-VI Cianjur, III Bandung', time: now - 3 * 3600_000 })
+  const semeru = volcano({ level: 3, erupting: true })
+  assert.equal(pickStories({ now, quakes: [shaken], volcanoes: [semeru] })[0].id, 'shaken')
+  assert.equal(pickStories({ now, quakes: [{ ...shaken, felt: 'III Bandung' }], volcanoes: [semeru] })[0].id, 'X')
+})
+
 test('a very large quake stays news for a week, without its old tsunami warning', () => {
   const [story] = pickStories({ now, quakes: [quake({ mag: 6.8, place: 'Laut Flores', time: now - 5 * 24 * 3600_000, tsunami: 'Tsunami possible' })] })
   assert.equal(story.title, 'Laut Flores')

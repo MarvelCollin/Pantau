@@ -1,7 +1,8 @@
 import { GlobeHemisphereEast } from '@phosphor-icons/react'
 import { useEffect, useRef } from 'react'
 import { prefersReducedMotion } from '../lib/motion'
-import { matchingView, views } from '../layers/views'
+import type { LayerId } from '../layers/registry'
+import { matchingView, views, type ViewId } from '../layers/views'
 import { INDONESIA, camera } from '../map/camera'
 import { useStore } from '../state/store'
 import { LayerMark } from './Mark'
@@ -20,10 +21,16 @@ export function ViewChips() {
     strip.scrollTo({ left: chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
   }, [current])
 
+  const pick = (id: ViewId, layers: LayerId[]) => {
+    const again = current === id
+    if (!again) setLayers(layers)
+    if (again || camera.strayed) camera.fit(INDONESIA)
+  }
+
   return (
     <div ref={row} className={styles.chips} role="group" aria-label="What the map shows">
       {views.map((v) => (
-        <button key={v.id} type="button" className={styles.chip} aria-pressed={current === v.id} onClick={() => (current === v.id ? camera.fit(INDONESIA) : setLayers(v.layers))}>
+        <button key={v.id} type="button" className={styles.chip} aria-pressed={current === v.id} onClick={() => pick(v.id, v.layers)}>
           {v.glyph === 'overview' ? <GlobeHemisphereEast size={18} weight="fill" aria-hidden="true" /> : <LayerMark id={v.glyph} size={18} />}
           {v.label}
         </button>
