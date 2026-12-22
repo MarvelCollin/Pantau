@@ -39,6 +39,9 @@ export function useVolcanoes(enabled = true) {
   return useEnvelope<Volcano[]>({ key: 'volcanoes', path: '/api/volcanoes', enabled, staleMs: 15 * 60_000, pollMs: 15 * 60_000 })
 }
 
+const HORIZON_ZOOM = 8
+const HORIZON_M = 100_000
+
 function VolcanoesLayer() {
   const on = useLayerOn('volcanoes')
   const query = useVolcanoes(on)
@@ -46,6 +49,7 @@ function VolcanoesLayer() {
   const selected = useSelectedId('volcanoes')
   const orbiting = useStore((s) => s.orbiting !== null)
   const items = query.data?.items
+  const around = useStore((s) => (s.tilted && s.view && s.view.zoom > HORIZON_ZOOM ? s.view.center.map((v) => v.toFixed(1)).join(',') : ''))
 
   const data = useMemo<FeatureCollection | undefined>(
     () =>
@@ -61,12 +65,13 @@ function VolcanoesLayer() {
   )
 
   const specs = useMemo<LayerSpec[]>(() => {
+    const near = around ? [['<', ['distance', { type: 'Point', coordinates: around.split(',').map(Number) }], HORIZON_M]] : []
     const byLevel = (four: number, three: number, two: number, one: number) => ['match', ['get', 'level'], 4, four, 3, three, 2, two, one]
     return [
       {
         id: 'volcanoes-icon',
         type: 'symbol',
-        filter: ['>=', ['get', 'level'], ['step', ['zoom'], 2, 4, 1]],
+        filter: ['all', ['>=', ['get', 'level'], ['step', ['zoom'], 2, 4, 1]], ...near],
         layout: {
           'icon-image': ['concat', 'volcano-l', ['get', 'level']],
           'icon-size': ['interpolate', ['linear'], ['zoom'], 2, byLevel(0.62, 0.55, 0.34, 0.26), 5, byLevel(0.95, 0.85, 0.6, 0.46), 9, byLevel(1.25, 1.15, 0.95, 0.85)],
@@ -90,7 +95,7 @@ function VolcanoesLayer() {
         paint: { 'icon-opacity': 0 },
       },
     ] as unknown as LayerSpec[]
-  }, [palette, selected])
+  }, [palette, selected, around])
 
   useMapLayer({ owner: 'volcanoes', sourceId: 'volcanoes', layers: specs, data, visible: on && !orbiting, interactive: ['volcanoes-icon'] })
 
@@ -180,7 +185,7 @@ function VolcanoDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="volcanoes" kind={`Volcano, ${level.id}`} title={v.name} subtitle={`${v.regency}, ${v.province}`} />
+      <DetailHeader layer="volcanoes" kind={`Volcano, ${level.id}`} title={v.name} subtitle={`${v.regency}, ${v.province}`} glance={`Level ${v.level} of 4${v.erupting ? ', erupting now' : ''}, ${formatNumber(v.elevationM)} m`} />
       <StaleNote layer="volcanoes" />
       <Lead value={level.id} tone={`var(--lvl-${v.level})`} label={`Level ${v.level} of 4. ${v.erupting ? 'Keep well away from the closed area.' : level.means}`} />
       {v.erupting && <Notice tone="danger">MAGMA marks this volcano as erupting.</Notice>}

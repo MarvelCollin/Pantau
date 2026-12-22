@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useNow } from '../lib/useNow'
 import type { Feature, FeatureCollection } from 'geojson'
 import type { CanvasSource } from 'maplibre-gl'
-import { Play } from '@phosphor-icons/react'
+import { Pause, Play } from '@phosphor-icons/react'
 import { formatCoord, formatNumber } from '../lib/format'
 import { bearing, compass, distanceKm, type LonLat } from '../lib/geo'
-import { clockAt, zoneAt } from '../lib/time'
+import { clockAt, dateAt, homeZone } from '../lib/time'
 import { firstLabelLayer, useMap } from '../map/context'
 import { nearestTown } from '../map/towns'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
@@ -55,6 +55,11 @@ export function describeSpot(plume: SmokePlume, hour: number) {
   if (moved < 5) return 'Still over the fires'
   if (town.km <= 40) return `Over ${town.name}`
   return `${formatNumber(Math.round(moved))} km ${compass(bearing(plume.path[0], at))}, ${Math.round(town.km)} km from ${town.name}`
+}
+
+function whenAt(time: number): string {
+  const sameDay = dateAt(time, homeZone).split(',')[0] === dateAt(Date.now(), homeZone).split(',')[0]
+  return sameDay ? clockAt(time, homeZone) : `Tomorrow ${clockAt(time, homeZone)}`
 }
 
 export function pmWord(pm: number) {
@@ -204,10 +209,10 @@ function SmokeLayer() {
 
 function SmokeDetail({ id }: { id: string }) {
   const { data } = useSmoke()
+  const playing = useTimeline((s) => s.playing && s.active === 'smoke')
   const payload = data?.items
   const p = payload?.plumes.find((i) => i.id === id)
   if (!payload || !p) return <Gone layer="smoke" loading={payload ? false : undefined} />
-  const zone = zoneAt(p.lon, p.lat)
   const start = payload.start * 1000
   const end = p.path[p.path.length - 1]
   const travelled = distanceKm(p.path[0], end)
@@ -228,18 +233,19 @@ function SmokeDetail({ id }: { id: string }) {
         <ActionButton
           primary
           onClick={() => {
-            const { seek, play } = useTimeline.getState()
+            const { seek, play, pause } = useTimeline.getState()
+            if (playing) return pause()
             seek('smoke', 0)
             play('smoke')
             useStore.getState().setDetent('peek')
           }}
         >
-          <Play size={18} weight="fill" aria-hidden="true" />
-          Play the next day
+          {playing ? <Pause size={18} weight="fill" aria-hidden="true" /> : <Play size={18} weight="fill" aria-hidden="true" />}
+          {playing ? 'Pause' : 'Play the next day'}
         </ActionButton>
       </Actions>
       <Section title="Where it goes">
-        <Facts rows={steps.map((h): [string, string] => [clockAt(start + h * 3600_000, zone), describeSpot(p, h)])} />
+        <Facts rows={steps.map((h): [string, string] => [whenAt(start + h * 3600_000), describeSpot(p, h)])} />
       </Section>
       <Section title="At the fires now">
         <Facts

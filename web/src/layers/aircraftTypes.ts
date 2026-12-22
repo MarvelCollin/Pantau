@@ -50,7 +50,9 @@ const names: Record<string, string> = {
   AJ27: 'COMAC C909',
 }
 
+const JOIN = '\u2060'
+
 export function typeLabel(code?: string): string | undefined {
   if (!code) return undefined
-  return names[code.toUpperCase()] ?? code
+  return (names[code.toUpperCase()] ?? code).replaceAll('-', `-${JOIN}`)
 }

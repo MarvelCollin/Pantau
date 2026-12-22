@@ -6,6 +6,7 @@ import { getEnvelope, getJson } from '../lib/api'
 import { formatAgo, formatCoord, formatNumber } from '../lib/format'
 import { greatCircle, type LonLat } from '../lib/geo'
 import { countryName } from '../lib/place'
+import { clockThere } from '../lib/worldTime'
 import { clockAt, homeZone } from '../lib/time'
 import { useNow } from '../lib/useNow'
 import { camera } from '../map/camera'
@@ -466,6 +467,7 @@ function TripBlock({ trip, flight, lost }: { trip: Trip; flight: Flight; lost: b
     if (arrivals.size > 200) arrivals.clear()
     arrivals.set(flight.hex, lands)
   }
+  const there = lands === undefined ? undefined : clockThere(lands, trip.to)
   const shown = lands === undefined ? undefined : Math.max(1, Math.round((lands - now) / 60_000))
 
   return (
@@ -494,6 +496,11 @@ function TripBlock({ trip, flight, lost }: { trip: Trip; flight: Flight; lost: b
             Lands in about <strong className="num">{durationText(shown)}</strong>
             <span className={styles.soft}>
               , around <span className="num">{clockAt(lands, arrivalZone(trip.to, homeZone))}</span>
+              {there && (
+                <>
+                  , <span className="num">{there}</span> there
+                </>
+              )}
             </span>
           </>
         ) : (
@@ -545,9 +552,9 @@ function FlightDetail({ id }: { id: string }) {
   const pic = usePhoto(id).data?.items
 
   useEffect(() => {
-    const timer = setTimeout(() => setWaited(true), 12_000)
+    const timer = setTimeout(() => setWaited(true), status === 'ready' ? 2500 : 12_000)
     return () => clearTimeout(timer)
-  }, [])
+  }, [status])
 
   if (!entry) return <Gone layer="flights" loading={on && !waited && status !== 'error'} what="This flight has landed or left the area." />
   const f = entry.flight
@@ -555,11 +562,21 @@ function FlightDetail({ id }: { id: string }) {
   const number = flightNumber(f.callsign)
   const airline = f.callsign ? airlineName(f.callsign) : undefined
   const km = f.speedKt ? Math.round(f.speedKt * 1.852) : undefined
+  const lands = arrivals.get(f.hex)
+  const glance = f.ground
+    ? undefined
+    : [
+        trip && lands && lands > now ? `Lands in ${durationText(Math.max(1, Math.round((lands - now) / 60_000)))}` : undefined,
+        f.altFt === null ? undefined : `${formatNumber(f.altFt)} ft`,
+        km === undefined ? undefined : `${formatNumber(km)} km/h`,
+      ]
+        .filter(Boolean)
+        .join(', ')
   const climb = f.vertFpm && Math.abs(f.vertFpm) > 100 ? f.vertFpm : 0
 
   return (
     <>
-      <DetailHeader layer="flights" kind={trip ? `Flight to ${trip.to.city}` : undefined} title={nameOf(f)} subtitle={[airline, typeLabel(f.type)].filter(Boolean).join(', ') || 'Unknown aircraft'} />
+      <DetailHeader layer="flights" kind={trip ? `Flight to ${trip.to.city}` : undefined} title={nameOf(f)} subtitle={[airline, typeLabel(f.type)].filter(Boolean).join(', ') || 'Unknown aircraft'} glance={lost ? undefined : glance} />
       {distressOf(f) && <Notice tone="danger">{distressOf(f)}.</Notice>}
       {lost && <Notice>Signal lost {formatAgo(entry.heard, now)}. {wentQuiet(f)}</Notice>}
       {trip ? <TripBlock trip={trip} flight={f} lost={lost} /> : <p className={styles.soft}>{phaseText[phaseOf(stateOf(f))]()}. The route of this flight is not known.</p>}

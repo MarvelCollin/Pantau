@@ -14,6 +14,12 @@
   scrollbar-width: none;
 }
 
+:root[data-shell='side'] .hours {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--s3) 2px;
+}
+
 .hours::-webkit-scrollbar {
   display: none;
 }

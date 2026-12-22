@@ -21,5 +21,5 @@ export function useMedia(query: string): boolean {
   )
 }
 
-export const SIDE_PANEL = '(min-width: 900px), (min-width: 600px) and (max-height: 520px)'
+export const SIDE_PANEL = '(min-width: 768px), (min-width: 600px) and (max-height: 520px)'
 export const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'

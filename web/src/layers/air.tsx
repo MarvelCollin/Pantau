@@ -10,6 +10,7 @@ import { usePalette } from '../map/usePalette'
 import { useLayerOn, useSelectedId } from '../state/store'
 import { DetailHeader, ExternalLink, Facts, Gone, Lead, Notice, Section, StaleNote } from '../ui/Detail'
 import { Nearby } from '../ui/Nearby'
+import { ISPU_TOP, isDoubtful } from './doubt'
 import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
 
@@ -35,8 +36,6 @@ export const airCategories: Record<AirCategory, { en: string; color: string; adv
   hazardous: { en: 'Hazardous', color: '--air-hazardous', advice: 'Stay indoors with the windows shut and follow the local health office.' },
 }
 
-export const ISPU_TOP = 500
-
 export function ispuLabel(ispu: number) {
   return ispu > ISPU_TOP ? `${ISPU_TOP}+` : String(ispu)
 }
@@ -60,11 +59,14 @@ function AirLayer() {
     () =>
       items && {
         type: 'FeatureCollection',
-        features: items.map((s) => ({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
-          properties: { id: s.id, cat: s.category, ispu: s.ispu, weight: s.ispu, label: ispuLabel(s.ispu), title: `${niceName(s.city)}, air ${airCategories[s.category].en.toLowerCase()}, ISPU ${ispuLabel(s.ispu)}` },
-        })),
+        features: items.map((s) => {
+          const doubtful = isDoubtful(s, items)
+          return {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+            properties: { id: s.id, cat: doubtful ? 'none' : s.category, ispu: doubtful ? 0 : s.ispu, weight: s.ispu, label: doubtful ? '?' : ispuLabel(s.ispu), title: `${niceName(s.city)}, ${doubtful ? 'air sensor probably wrong' : `air ${airCategories[s.category].en.toLowerCase()}, ISPU ${ispuLabel(s.ispu)}`}` },
+            }
+        }),
       },
     [items],
   )
@@ -94,7 +96,7 @@ function AirLayer() {
   }, [palette, selected])
 
   useMapLayer({ owner: 'air', sourceId: 'air', layers: specs, data, visible: on, interactive: ['air-dot'] })
-  const bad = items?.filter((s) => s.ispu > 100).length
+  const bad = items?.filter((s) => s.ispu > 100 && !isDoubtful(s, items)).length
   useLayerStatus('air', on, query, { count: items?.length, note: bad ? `stations, ${bad} unhealthy` : 'stations, none unhealthy', staleAfterMs: 3 * 3600_000 })
   return null
 }
@@ -105,6 +107,7 @@ function AirDetail({ id }: { id: string }) {
   if (!s) return <Gone layer="air" loading={data ? false : undefined} />
   const cat = airCategories[s.category]
   const here: LonLat = [s.lon, s.lat]
+  const doubtful = isDoubtful(s, data!.items)
   const near = data!.items
     .filter((o) => o.id !== s.id)
     .map((o) => ({ o, km: distanceKm([o.lon, o.lat], here) }))
@@ -115,8 +118,12 @@ function AirDetail({ id }: { id: string }) {
     <>
       <DetailHeader layer="air" title={niceName(s.city)} subtitle={`Measured at ${clockAt(s.time, zoneAt(s.lon, s.lat))}, ${formatAgo(s.time)}`} />
       <StaleNote layer="air" />
-      <Lead value={cat.en} tone={`var(${cat.color})`} label={`ISPU ${ispuLabel(s.ispu)}. ${cat.advice}`} />
-      {s.ispu > ISPU_TOP && <Notice>The station sent {formatNumber(s.ispu)}, above the top of the scale. The sensor may be wrong.</Notice>}
+      {doubtful ? (
+        <Lead value="Probably wrong" label={`The sensor sent ISPU ${formatNumber(s.ispu)}, far above the top of the scale, and no station near it agrees. See the stations below.`} />
+      ) : (
+        <Lead value={cat.en} tone={`var(${cat.color})`} label={`ISPU ${ispuLabel(s.ispu)}. ${cat.advice}`} />
+      )}
+      {s.ispu > ISPU_TOP && !doubtful && <Notice>The station sent {formatNumber(s.ispu)}, above the top of the scale. The sensor may be wrong.</Notice>}
       <Facts
         rows={[
           ['Station', s.address],

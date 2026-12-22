@@ -14,7 +14,7 @@ export function bearing(from: LonLat, to: LonLat): number {
   return (Math.atan2(y, x) / RAD + 360) % 360
 }
 
-const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']
+const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
 
 export function compass(degrees: number): string {
   return POINTS[Math.round((((degrees % 360) + 360) % 360) / 45) % 8]

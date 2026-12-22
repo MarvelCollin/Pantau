@@ -2,17 +2,22 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { RasterSourceSpecification } from 'maplibre-gl'
 import { getJson } from '../lib/api'
-import { formatCoord, formatNumber } from '../lib/format'
+import { formatAgo, formatCoord, formatNumber } from '../lib/format'
 import { plainPlace } from '../lib/place'
 import { useOnline } from '../lib/useOnline'
 import { nearestTown } from '../map/towns'
-import { bearing, compass } from '../lib/geo'
+import { bearing, compass, distanceKm } from '../lib/geo'
 import { clockAt, homeZone, zoneAt, zoneName } from '../lib/time'
 import { firstLabelLayer, useMap } from '../map/context'
-import { useLayerOn } from '../state/store'
+import { useLayerOn, useStore } from '../state/store'
 import { positionOf, useTimeline } from '../time/timeline'
 import { ActionButton, Actions, DetailHeader, ExternalLink, Facts, Lead, Prose, Section } from '../ui/Detail'
-import { pmWord } from './smoke'
+import { airCategories, ispuLabel, useAir } from './air'
+import { isDoubtful } from './doubt'
+import { nearestFire, smokePassing } from './fireNear'
+import { isVolcanic, useKarhutla } from './karhutla'
+import { isRaining, rainWord } from './rainWord'
+import { pmWord, useSmoke } from './smoke'
 import { frameId, useRadarFrames } from './radarFrames'
 import { useLayerStatus } from './useLayerStatus'
 import styles from './weather.module.css'
@@ -23,6 +28,7 @@ interface RadarIndex {
 }
 
 const DAY_MS = 86_400_000
+const STATION_KM = 25
 const HALF_HOUR_MS = 30 * 60_000
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best'
 const IMERG = 'IMERG_Precipitation_Rate_30min'
@@ -201,13 +207,6 @@ const codes: Record<number, string> = {
   99: 'Severe thunderstorm with hail',
 }
 
-function rainWord(hours: { t: string; rain: number }[]): string {
-  const wet = hours.find((h) => h.rain >= 50)
-  if (wet === hours[0] && wet) return 'Rain is likely within the hour.'
-  if (wet) return `Rain is likely from about ${wet.t.slice(11, 16)}.`
-  return hours.some((h) => h.rain >= 25) ? 'A small chance of rain in the next 12 hours.' : 'Rain is unlikely in the next 12 hours.'
-}
-
 const PROVINCE_LEVEL = 4
 
 export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
@@ -215,6 +214,7 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
   const lo = lon.toFixed(2)
   const zone = zoneAt(lon, lat)
   const [copied, setCopied] = useState(false)
+  const fireView = useStore((s) => s.enabled.includes('karhutla') || s.enabled.includes('smoke'))
   const forecast = useQuery({
     queryKey: ['forecast', la, lo, zone],
     queryFn: ({ signal }) =>
@@ -236,6 +236,20 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
     meta: { persist: true },
   })
 
+  const station = useAir().data?.items
+  const measured = useMemo(() => {
+    const usable = (station ?? []).filter((s) => !isDoubtful(s, station!))
+    const [best] = usable.map((s) => ({ s, km: distanceKm([s.lon, s.lat], [lon, lat]) })).sort((a, b) => a.km - b.km)
+    return best && best.km <= STATION_KM ? best : undefined
+  }, [station, lon, lat])
+
+  const fires = useKarhutla(fireView).data?.items
+  const smoke = useSmoke(fireView).data?.items
+  const fire = useMemo(() => fires && nearestFire([lon, lat], fires.hotspots.filter((h) => !isVolcanic(h)).map((h) => ({ at: [h[1], h[0]], time: h[4] * 1000 }))), [fires, lon, lat])
+  const passing = smoke && smokePassing([lon, lat], smoke.plumes, (Date.now() / 1000 - smoke.start) / 3600)
+  const pm = air.data?.current.pm2_5
+  const airWord = measured ? airCategories[measured.s.category].en : pm === undefined ? undefined : pmWord(pm)
+
   const p = place.data
   const online = useOnline()
   const water = p?.localityInfo?.informative?.find((i) => /\b(sea|ocean|gulf|bay|strait)\b/i.test(i.description ?? ''))?.name
@@ -252,7 +266,28 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
 
   return (
     <>
-      <DetailHeader layer="weather" kind="Weather here" title={name} subtitle={sub || formatCoord(lat, lon)} />
+      <DetailHeader
+        layer="weather"
+        kind={fireView ? 'Air and weather here' : 'Weather here'}
+        title={name}
+        subtitle={sub || formatCoord(lat, lon)}
+        glance={fireView && airWord ? `Air ${airWord.toLowerCase()}${fire ? `, nearest hotspot ${formatNumber(Math.max(1, Math.round(fire.km)))} km` : ''}` : c && `${Math.round(c.temperature_2m)}°, ${(codes[c.weather_code] ?? 'Mixed conditions').toLowerCase()}`}
+      />
+      {fireView && (
+        <>
+          {measured ? (
+            <Lead value={airWord} label={`Air measured ${Math.max(1, Math.round(measured.km))} km away at ${clockAt(measured.s.time, zone)}, ISPU ${ispuLabel(measured.s.ispu)}`} />
+          ) : (
+            airWord && <Lead value={airWord} label={`Air here now, PM2.5 ${Math.round(pm!)} µg/m³ in the forecast model`} />
+          )}
+          <Facts
+            rows={[
+              ['Nearest hotspot', fire && <span className="num">{`${formatNumber(Math.max(1, Math.round(fire.km)))} km ${fire.side}, seen ${formatAgo(fire.time)}`}</span>],
+              ['Smoke', smoke && (passing ? `From ${passing.from || 'a fire area'}, may pass here around ${clockAt((smoke.start + passing.hour * 3600) * 1000, zone)}` : 'No large smoke path comes this way in the next day')],
+            ]}
+          />
+        </>
+      )}
       {!online && !c ? (
         <Prose>You are offline, and weather needs a connection. It loads by itself when you are back.</Prose>
       ) : forecast.isError ? (
@@ -270,7 +305,7 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
         </div>
       ) : (
         <>
-          <Lead value={`${Math.round(c.temperature_2m)}°`} label={`${codes[c.weather_code] ?? 'Mixed conditions'}, feels like ${Math.round(c.apparent_temperature)}°. ${rainWord(hours)}`} />
+          <Lead value={`${Math.round(c.temperature_2m)}°`} label={`${codes[c.weather_code] ?? 'Mixed conditions'}, feels like ${Math.round(c.apparent_temperature)}°. ${rainWord(hours, isRaining(c))}`} />
           {hours.length > 0 && (
             <ol className={styles.hours} tabIndex={0} aria-label={`Next 12 hours, ${zone}`}>
               {hours.map((h, i) => (
@@ -292,7 +327,8 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
               ['Rain now', <span className="num">{c.precipitation > 0 ? `${c.precipitation} mm` : 'None'}</span>],
               ['Wind', <span className="num">{`${Math.round(c.wind_speed_10m)} km/h from the ${compass(c.wind_direction_10m)}`}</span>],
               ['Humidity', <span className="num">{c.relative_humidity_2m}%</span>],
-              ['Air', air.data ? <span className="num">{`${pmWord(air.data.current.pm2_5)}, PM2.5 ${Math.round(air.data.current.pm2_5)} µg/m³ (model)`}</span> : undefined],
+              ['Air, measured', measured && !fireView ? <span className="num">{`${airCategories[measured.s.category].en}, ISPU ${ispuLabel(measured.s.ispu)}, ${Math.max(1, Math.round(measured.km))} km away at ${clockAt(measured.s.time, zone)}`}</span> : undefined],
+              [measured ? 'Air, forecast' : 'Air', air.data ? <span className="num">{`${pmWord(air.data.current.pm2_5)}, PM2.5 ${Math.round(air.data.current.pm2_5)} µg/m³${measured ? '' : ' (model)'}`}</span> : undefined],
               [
                 'Location',
                 <button

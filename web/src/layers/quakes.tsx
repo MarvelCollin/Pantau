@@ -99,6 +99,7 @@ function QuakesLayer() {
           'text-size': 13,
           'text-offset': ['case', ['==', ['to-string', ['get', 'id']], selected ?? ''], ['case', ['>=', ['get', 'mag'], 6.5], ['literal', [0, 2.7]], ['literal', [0, 2]]], ['>=', ['get', 'mag'], 6.5], ['literal', [0, 1.5]], ['literal', [0, 0.9]]],
           'text-anchor': 'top',
+          'symbol-sort-key': ['-', ['*', ['get', 'recent'], -10], ['get', 'mag']],
         },
         paint: labelPaint(palette),
       } as LayerSpec,
