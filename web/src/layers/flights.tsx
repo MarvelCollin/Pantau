@@ -13,11 +13,12 @@ import { useMap } from '../map/context'
 import { settle } from '../map/focus'
 import { labelOffset, labelPaint } from '../map/marks'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
-import { PlaneModels, type PlaneModel } from '../map/planeModels'
+import { MODELS_FROM_ZOOM, PlaneModels, type PlaneModel } from '../map/planeModels'
 import { useMotionLoop } from '../map/useMotionLoop'
+import { useRaised } from '../map/useRaised'
 import { usePalette } from '../map/usePalette'
 import { serverClock } from '../motion/clock'
-import { Tracker, frameInterval, type Fix } from '../motion/tracker'
+import { Tracker, frameInterval, metresPerPixel, type Fix } from '../motion/tracker'
 import { useLayerOn, useSelectedId, useStore } from '../state/store'
 import { Actions, ActionButton, DetailHeader, ExternalLink, Facts, Gone, More, Notice, Photo, Section, Stats } from '../ui/Detail'
 import { aircraft, planeShape, planeTone, routeLabel, servesAirport, type Aircraft, type Flight, type RouteAirport } from './aircraft'
@@ -62,13 +63,14 @@ const FADE_IN_MS = 300
 const TRAIL_MS = 15 * 60_000
 const EXAGGERATION = 1.35
 const FASTEST_FRAME_MS = 24
-const MODELS_FROM_ZOOM = 7
+const LEAVE_MS = 350
+const UNSEEN_PIXELS = 4
 const MODEL_PIXELS = 46
 const CHOSEN_MODEL_PIXELS = 104
 
 function buildOf(f: Flight): PlaneModel['build'] | undefined {
   const shape = planeShape(f)
-  return shape === 'jet' || shape === 'heavy' || shape === 'prop' || shape === 'light' ? shape : undefined
+  return shape === 'dot' ? undefined : shape
 }
 
 function channels(color: string): [number, number, number] {
@@ -96,6 +98,8 @@ function toFix({ flight, at }: Aircraft): Fix {
     speed: (flight.speedKt ?? 0) * KNOT_MS,
     course: flight.track ?? undefined,
     moving: !flight.ground && typeof flight.track === 'number' && (flight.speedKt ?? 0) > 0,
+    height: flight.ground ? 0 : (flight.altFt ?? 0) * FOOT_M,
+    climb: flight.ground || flight.altFt === null ? 0 : ((flight.vertFpm ?? 0) * FOOT_M) / 60,
   }
 }
 
@@ -130,8 +134,7 @@ function useFlightFeeds(on: boolean) {
   useEffect(() => {
     const now = Date.now()
     for (const envelope of envelopes) {
-      if (!envelope) continue
-      if (aircraft.ingest(envelope, now)) serverClock.observe(envelope.serverNow, now)
+      if (envelope) aircraft.ingest(envelope, now)
     }
   }, [stamp])
 
@@ -205,8 +208,8 @@ function FlightsLayer() {
   const selected = useSelectedId('flights')
   const filter = useStore((s) => s.airportFilter)
   const follow = useStore((s) => s.follow)
-  const tilted = useStore((s) => s.tilted)
   const map = useMap()
+  const raised = useRaised(map)
   const chosen = selected ? aircraft.get(selected)?.flight : undefined
   const trip = useTrip(chosen)
 
@@ -215,7 +218,7 @@ function FlightsLayer() {
     const live = aircraft.live(now)
     const kept = selected ? aircraft.get(selected) : undefined
     const all = kept && !live.includes(kept) ? [...live, kept] : live
-    tracker.update(all.map(toFix), serverClock.now(now))
+    tracker.update(all.map(toFix), serverClock.now(now), map ? UNSEEN_PIXELS * metresPerPixel(map.getCenter().lat, map.getZoom()) : 0)
     trails.record(
       live.map(({ flight, at }) => ({ id: flight.hex, lon: flight.lon, lat: flight.lat, t: at, course: flight.ground ? null : flight.track })),
       now,
@@ -229,19 +232,29 @@ function FlightsLayer() {
   )
   const theme = useStore((s) => s.theme)
   useEffect(() => {
-    if (!map || !on || !tilted) return
+    if (!map || !on || !raised) return
     const layer = new PlaneModels()
     layer.body = theme === 'dark' ? [0.86, 0.91, 0.93] : [1, 1, 1]
-    map.addLayer(layer, map.getLayer('flights-ring') ? 'flights-ring' : undefined)
+    const add = () => {
+      if (!map.getLayer(layer.id)) map.addLayer(layer, map.getLayer('flights-ring') ? 'flights-ring' : undefined)
+    }
+    const restore = () => map.once('idle', add)
+    add()
+    map.on('webglcontextrestored', restore)
     models.current = layer
     return () => {
       models.current = null
-      if (map.style && map.getLayer(layer.id)) map.removeLayer(layer.id)
+      map.off('webglcontextrestored', restore)
+      map.off('idle', add)
+      layer.leave()
+      setTimeout(() => {
+        if (map.style && map.getLayer(layer.id)) map.removeLayer(layer.id)
+      }, LEAVE_MS)
     }
-  }, [map, on, tilted, theme])
+  }, [map, on, raised, theme])
 
   const planes = useMemo<LayerSpec[]>(() => {
-    const height = tilted ? ['*', ['get', 'alt'], EXAGGERATION] : 0
+    const height = raised ? ['*', ['get', 'alt'], EXAGGERATION] : 0
     const size = (scale: number) => ['interpolate', ['linear'], ['zoom'], 2, 0.42 * scale, 5, 0.6 * scale, 8, 0.82 * scale, 12, 1.05 * scale]
     const flat = { 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map' }
     return [
@@ -251,13 +264,13 @@ function FlightsLayer() {
         minzoom: 7,
         filter: ['==', ['get', 'role'], 'plane'],
         layout: { ...flat, 'icon-image': ['concat', ['get', 'shape'], '-shadow'], 'icon-size': size(0.9), 'icon-rotate': ['get', 'course'] },
-        paint: { 'icon-opacity': tilted ? ['*', 0.45, ['get', 'o']] : 0 },
+        paint: { 'icon-opacity': raised ? ['*', 0.45, ['get', 'o']] : 0 },
       },
       {
         id: 'flights-ring',
         type: 'symbol',
         filter: ['==', ['get', 'role'], 'ring'],
-        paint: { 'icon-opacity': tilted ? ['step', ['zoom'], 1, MODELS_FROM_ZOOM, 0] : 1 },
+        paint: { 'icon-opacity': raised ? ['step', ['zoom'], 1, MODELS_FROM_ZOOM, ['case', ['get', 'solid'], 0, 1]] : 1 },
         layout: { 'icon-image': 'ring', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-height-offset': height, 'symbol-height-anchor': 'absolute' },
       },
       {
@@ -279,10 +292,10 @@ function FlightsLayer() {
           'text-anchor': 'top',
           'text-optional': true,
         },
-        paint: { ...labelPaint(palette), 'icon-opacity': tilted ? ['step', ['zoom'], ['get', 'o'], MODELS_FROM_ZOOM, ['case', ['get', 'solid'], 0, ['get', 'o']]] : ['get', 'o'], 'text-opacity': ['get', 'o'] },
+        paint: { ...labelPaint(palette), 'icon-opacity': raised ? ['step', ['zoom'], ['get', 'o'], MODELS_FROM_ZOOM, ['case', ['get', 'solid'], 0, ['get', 'o']]] : ['get', 'o'], 'text-opacity': ['get', 'o'] },
       },
     ] as LayerSpec[]
-  }, [palette, tilted, selected])
+  }, [palette, raised, selected])
 
   const path = useMemo<LayerSpec[]>(() => {
     const color = palette.v('--c-flights')
@@ -336,7 +349,7 @@ function FlightsLayer() {
       const padLat = (bounds.getNorth() - bounds.getSouth()) * 0.6
       const features: Feature[] = []
       const solids: PlaneModel[] = []
-      const inRelief = models.current !== null && zoom >= MODELS_FROM_ZOOM
+      const inRelief = models.current !== null
       let wait = 5000
       const live = aircraft.live(now)
       const kept = selected ? aircraft.get(selected) : undefined
@@ -351,7 +364,7 @@ function FlightsLayer() {
         if (zoom > 5 && !inside && !mine) continue
         const silent = now - entry.heard
         const o = Math.min(1, pose.shownFor / FADE_IN_MS) * (silent > 45_000 ? Math.max(0.35, 1 - (silent - 45_000) / 60_000) : 1)
-        const alt = f.ground || f.altFt === null ? 0 : f.altFt * FOOT_M
+        const alt = pose.height
         const at: LonLat = [pose.lon, pose.lat]
         const build = buildOf(f)
         if (inRelief && build)
@@ -364,6 +377,7 @@ function FlightsLayer() {
             build,
             color: paints[planeTone(f)] ?? paints.air,
             pixels: mine ? CHOSEN_MODEL_PIXELS : MODEL_PIXELS,
+            opacity: o,
           })
         features.push({
           type: 'Feature',
@@ -373,7 +387,7 @@ function FlightsLayer() {
         if (pose.shownFor < FADE_IN_MS) wait = Math.min(wait, 50)
         if (!f.ground && f.speedKt && pose.age < 120_000) wait = Math.min(wait, frameInterval(f.speedKt * KNOT_MS, pose.lat, zoom))
         if (mine) {
-          features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'ring', alt } })
+          features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'ring', alt, solid: build !== undefined } })
           const trail = trailLine(trails.get(f.hex), at, time - TRAIL_MS)
           pushTrail({ type: 'FeatureCollection', features: trail.length > 1 ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: trail }, properties: {} }] : [] })
           const lines: Feature[] = []
@@ -395,7 +409,7 @@ function FlightsLayer() {
     },
     [map, selected, filter, trip, paints, pushPath, pushTrail, pushPlanes],
   )
-  useMotionLoop(on, draw, `${version}|${selected}|${filter?.code}|${trip?.to.code}|${tilted}`)
+  useMotionLoop(on, draw, `${version}|${selected}|${filter?.code}|${trip?.to.code}|${raised}|${theme}`)
 
   const selection = useStore((s) => s.selection)
   useEffect(() => {
@@ -409,9 +423,7 @@ function FlightsLayer() {
     camera.follow(
       () => {
         const pose = tracker.pose(selected, serverClock.now())
-        const flight = aircraft.get(selected)?.flight
-        const up = flight && !flight.ground ? (flight.altFt ?? 0) * FOOT_M * EXAGGERATION : 0
-        return pose && { at: [pose.lon, pose.lat], course: pose.course, up }
+        return pose && { at: [pose.lon, pose.lat], course: pose.course, up: pose.height * EXAGGERATION }
       },
       () => useStore.getState().tilted,
       () => useStore.getState().setFollow('paused'),

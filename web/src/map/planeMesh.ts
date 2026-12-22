@@ -1,4 +1,5 @@
-export type Build = 'jet' | 'heavy' | 'prop' | 'light'
+type Winged = 'jet' | 'heavy' | 'prop' | 'light'
+export type Build = Winged | 'heli'
 
 type V = [number, number, number]
 
@@ -15,7 +16,7 @@ interface Plan {
   spinner: boolean
 }
 
-const plans: Record<Build, Plan> = {
+const plans: Record<Winged, Plan> = {
   jet: { length: 1, radius: 0.055, span: 0.95, sweep: 0.24, chord: 0.2, tip: 0.07, wingAt: 0.12, wingZ: -0.025, engines: [0.17], spinner: false },
   heavy: { length: 1.08, radius: 0.066, span: 1.06, sweep: 0.3, chord: 0.25, tip: 0.07, wingAt: 0.15, wingZ: -0.03, engines: [0.19], spinner: false },
   prop: { length: 0.92, radius: 0.055, span: 0.98, sweep: 0.03, chord: 0.13, tip: 0.08, wingAt: 0.08, wingZ: 0.05, engines: [0.17], spinner: true },
@@ -65,7 +66,41 @@ class Mesh {
   }
 }
 
+function buildHelicopter(): Float32Array {
+  const mesh = new Mesh()
+  mesh.tube(0, 0, [
+    [0.3, 0.004, -0.03],
+    [0.27, 0.05, -0.025],
+    [0.2, 0.088, -0.01],
+    [0.08, 0.102, 0],
+    [-0.06, 0.09, 0.012],
+    [-0.16, 0.045, 0.04],
+    [-0.24, 0.024, 0.05],
+    [-0.52, 0.014, 0.06],
+  ], 0)
+  mesh.tube(0, 0, [[0.05, 0.001, 0.105], [0.04, 0.03, 0.105], [-0.08, 0.03, 0.105], [-0.09, 0.001, 0.105]], 1)
+  mesh.mirrored = true
+  mesh.blade([[0, -0.42, 0.06], [0, -0.52, 0.06]], [[0, -0.52, 0.2], [0, -0.57, 0.2]], [0.006, 0, 0], 1)
+  mesh.mirrored = false
+  for (const side of [-1, 1]) {
+    mesh.mirrored = side < 0
+    mesh.blade([[0, -0.42, 0.06], [0, -0.48, 0.06]], [[0.12 * side, -0.43, 0.06], [0.12 * side, -0.47, 0.06]], [0, 0, 0.005], 0.6)
+    mesh.mirrored = false
+    mesh.tube(0.085 * side, -0.135, [[0.22, 0.002, 0.01], [0.2, 0.01, 0], [-0.14, 0.01, 0], [-0.15, 0.002, 0]], 1)
+  }
+  const hub: V = [0, -0.015, 0.15]
+  for (let i = 0; i < 4; i++) {
+    const angle = Math.PI / 5 + (i * Math.PI) / 2
+    const along = [Math.cos(angle), Math.sin(angle)]
+    const across = [-along[1] * 0.022, along[0] * 0.022]
+    const at = (out: number, side: number): V => [hub[0] + along[0] * out + across[0] * side, hub[1] + along[1] * out + across[1] * side, hub[2]]
+    mesh.blade([at(0, 1), at(0, -1)], [at(0.5, 1), at(0.5, -1)], [0, 0, 0.004], 1)
+  }
+  return new Float32Array(mesh.data)
+}
+
 export function buildPlane(kind: Build): Float32Array {
+  if (kind === 'heli') return buildHelicopter()
   const p = plans[kind]
   const mesh = new Mesh()
   const nose = p.length / 2

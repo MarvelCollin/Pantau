@@ -22,6 +22,9 @@ const HORIZON_ZOOM = 6
 const TERRAIN_LIFT = 1.35
 const ORBIT_LIFT = 1.9
 const MAX_PITCH = 80
+const TERRAIN_WARM_MS = 2000
+const DRAPE_TILE = 512
+const DRAPE_FINE = 1.5
 const ADDRESS_REST_MS = 250
 const SMALL_NAMES = ['label_village', 'label_other', 'label_town']
 const SLOW_FRAME_MS = 34
@@ -150,11 +153,18 @@ export function MapView({ children }: { children: ReactNode }) {
     }
 
     let terrainOff = false
+    let raisedAt = 0
+    const raise = (exaggeration: number) => {
+      if (!instance.getTerrain()) raisedAt = performance.now()
+      instance.setTerrain({ source: 'terrain-dem', exaggeration })
+      const drape = (instance as unknown as { painter: { renderToTexture: { rttSize: number } | null } }).painter.renderToTexture
+      if (drape) drape.rttSize = DRAPE_TILE * (instance.getPixelRatio() > 1 ? DRAPE_FINE : 1)
+    }
     const updateTerrain = () => {
       const wanted = !terrainOff && instance.getPitch() > TERRAIN_PITCH && instance.getZoom() >= TERRAIN_ZOOM
       const has = !!instance.getTerrain()
       const lift = useStore.getState().orbiting ? ORBIT_LIFT : (instance.getTerrain()?.exaggeration ?? TERRAIN_LIFT)
-      if (wanted && instance.getTerrain()?.exaggeration !== lift) instance.setTerrain({ source: 'terrain-dem', exaggeration: lift })
+      if (wanted && instance.getTerrain()?.exaggeration !== lift) raise(lift)
       else if (!wanted && has && !instance.isMoving()) instance.setTerrain(null)
     }
 
@@ -164,7 +174,7 @@ export function MapView({ children }: { children: ReactNode }) {
       const now = performance.now()
       if (now - lastFrame < 200) frames.push(now - lastFrame)
       lastFrame = now
-      if (!instance.getTerrain()) frames.length = 0
+      if (!instance.getTerrain() || now - raisedAt < TERRAIN_WARM_MS) frames.length = 0
       if (frames.length < 60) return
       const mean = frames.reduce((sum, ms) => sum + ms, 0) / frames.length
       frames.length = 0

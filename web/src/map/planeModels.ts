@@ -10,12 +10,13 @@ export interface PlaneModel {
   build: Build
   color: [number, number, number]
   pixels: number
+  opacity: number
 }
 
-const ID = 'flights-models'
+let made = 0
 const EARTH_M = 40_075_016.7
 const STRIDE = 7 * 4
-const builds: Build[] = ['jet', 'heavy', 'prop', 'light']
+const builds: Build[] = ['jet', 'heavy', 'prop', 'light', 'heli']
 
 const vertexBody = `
 in vec3 a_at;
@@ -44,17 +45,18 @@ in float v_tint;
 uniform vec3 u_body;
 uniform vec3 u_color;
 uniform float u_flat;
+uniform float u_alpha;
 out vec4 fragColor;
 void main() {
   if (u_flat > 0.5) {
-    fragColor = vec4(u_color * 0.7, 0.7);
+    fragColor = vec4(u_color * 0.7, 0.7) * u_alpha;
     return;
   }
   vec3 n = normalize(v_normal);
   float sun = max(dot(n, normalize(vec3(-0.45, 0.5, 0.75))), 0.0);
   float sky = 0.5 + 0.5 * n.z;
   vec3 base = mix(u_body, u_color, v_tint);
-  fragColor = vec4(base * (0.34 + 0.3 * sky + 0.46 * sun), 1.0);
+  fragColor = vec4(base * (0.34 + 0.3 * sky + 0.46 * sun), 1.0) * u_alpha;
 }`
 
 function multiply(a: number[], b: number[]): number[] {
@@ -77,14 +79,20 @@ interface Program {
   at: (name: string) => WebGLUniformLocation | null
 }
 
+export const MODELS_FROM_ZOOM = 7
+
+const FADE_MS = 300
+
 export class PlaneModels implements CustomLayerInterface {
-  readonly id = ID
+  readonly id = `flights-models-${made++}`
   readonly type = 'custom' as const
   readonly renderingMode = '3d' as const
   private map: MapLibre | null = null
   private programs = new Map<string, Program>()
   private meshes = new Map<Build | 'stem', { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number }>()
   private models: PlaneModel[] = []
+  private fadeFrom = performance.now()
+  private leaving = false
   body: [number, number, number] = [1, 1, 1]
 
   set(models: PlaneModel[]) {
@@ -93,8 +101,21 @@ export class PlaneModels implements CustomLayerInterface {
     this.map?.triggerRepaint()
   }
 
+  leave() {
+    this.leaving = true
+    this.fadeFrom = performance.now()
+    this.map?.triggerRepaint()
+  }
+
+  private get fade(): number {
+    const share = Math.min(1, (performance.now() - this.fadeFrom) / FADE_MS)
+    return this.leaving ? 1 - share : share
+  }
+
   onAdd(map: MapLibre, gl: WebGL2RenderingContext) {
     this.map = map
+    this.programs.clear()
+    this.meshes.clear()
     const load = (name: Build | 'stem', data: Float32Array) => {
       const vao = gl.createVertexArray()
       const buffer = gl.createBuffer()
@@ -147,19 +168,22 @@ export class PlaneModels implements CustomLayerInterface {
       return null
     }
     const spots = new Map<string, WebGLUniformLocation | null>()
-    const made: Program = {
+    const ready: Program = {
       handle,
       at: (name) => {
         if (!spots.has(name)) spots.set(name, gl.getUniformLocation(handle, name))
         return spots.get(name)!
       },
     }
-    this.programs.set(variantName, made)
-    return made
+    this.programs.set(variantName, ready)
+    return ready
   }
 
   render(gl: WebGL2RenderingContext, input: CustomRenderMethodInput) {
-    if (this.models.length === 0 || !this.map) return
+    if (this.models.length === 0 || !this.map || this.map.getZoom() < MODELS_FROM_ZOOM) return
+    const fade = this.fade
+    if (fade < 1) this.map.triggerRepaint()
+    if (fade <= 0) return
     const program = this.program(gl, input.shaderData)
     if (!program) return
     const { at } = program
@@ -177,6 +201,9 @@ export class PlaneModels implements CustomLayerInterface {
     gl.disable(gl.CULL_FACE)
     const zoom = this.map.getZoom()
     const metres = input.shaderData.define.includes('GLOBE')
+    const flat = Float32Array.from(p.fallbackMatrix)
+    const rise = flat.slice(8, 12)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     for (const model of this.models) {
       const cos = Math.cos((model.lat * Math.PI) / 180)
       const merc = 1 / (EARTH_M * cos)
@@ -185,6 +212,12 @@ export class PlaneModels implements CustomLayerInterface {
       gl.uniform2f(at('u_centre'), model.lon / 360 + 0.5, 0.5 - Math.log(Math.tan(Math.PI / 4 + (model.lat * Math.PI) / 360)) / (2 * Math.PI))
       gl.uniform1f(at('u_merc'), merc)
       gl.uniform1f(at('u_height_unit'), metres ? 1 : merc)
+      if (metres) {
+        for (let i = 0; i < 4; i++) flat[8 + i] = rise[i] * merc
+        gl.uniformMatrix4fv(at('u_projection_fallback_matrix'), false, flat)
+      }
+      const alpha = model.opacity * fade
+      gl.uniform1f(at('u_alpha'), alpha)
       gl.uniform3f(at('u_color'), ...model.color)
       const plane = this.meshes.get(model.build)!
       gl.disable(gl.BLEND)
@@ -193,11 +226,16 @@ export class PlaneModels implements CustomLayerInterface {
       gl.uniform3f(at('u_size'), size, size, size)
       gl.uniformMatrix3fv(at('u_turn'), false, turn(model.course, model.climb))
       gl.bindVertexArray(plane.vao)
+      if (alpha < 1) {
+        gl.colorMask(false, false, false, false)
+        gl.drawArrays(gl.TRIANGLES, 0, plane.count)
+        gl.colorMask(true, true, true, true)
+        gl.enable(gl.BLEND)
+      }
       gl.drawArrays(gl.TRIANGLES, 0, plane.count)
       if (model.height < size) continue
       const stem = this.meshes.get('stem')!
       gl.enable(gl.BLEND)
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
       gl.uniform1f(at('u_flat'), 1)
       gl.uniform1f(at('u_base'), 0)
       gl.uniform3f(at('u_size'), pixel, pixel, model.height - size * 0.06)

@@ -77,6 +77,7 @@ class CameraController {
     const canvas = map.getCanvasContainer()
     canvas.addEventListener('pointerdown', this.onPress)
     canvas.addEventListener('wheel', this.onWheel, { passive: true })
+    canvas.addEventListener('keydown', this.onKey)
     window.addEventListener('pointerup', this.onRelease)
     window.addEventListener('pointercancel', this.onRelease)
   }
@@ -91,6 +92,7 @@ class CameraController {
     const canvas = this.map?.getCanvasContainer()
     canvas?.removeEventListener('pointerdown', this.onPress)
     canvas?.removeEventListener('wheel', this.onWheel)
+    canvas?.removeEventListener('keydown', this.onKey)
     window.removeEventListener('pointerup', this.onRelease)
     window.removeEventListener('pointercancel', this.onRelease)
     this.pointers.clear()
@@ -110,6 +112,12 @@ class CameraController {
   private onWheel = () => {
     this.wheelUntil = performance.now() + WHEEL_REST_MS
     this.stopOrbit()
+  }
+
+  private onKey = (event: KeyboardEvent) => {
+    if (!event.key.startsWith('Arrow') || event.altKey || event.ctrlKey || event.metaKey) return
+    this.stopOrbit()
+    if (!event.shiftKey) this.onDrag({})
   }
 
   private onZoom = (event: { originalEvent?: Event }) => {
