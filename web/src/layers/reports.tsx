@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { reportPlace } from './facts'
 import type { FeatureCollection } from 'geojson'
-import { formatAgo, formatCoord, niceName } from '../lib/format'
+import { formatAgo, formatCoord } from '../lib/format'
 import { dateAt, zoneAt } from '../lib/time'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'

@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { FeatureCollection } from 'geojson'
+import type { ExpressionSpecification } from 'maplibre-gl'
 import { formatAgo, formatCoord, formatNumber, niceName } from '../lib/format'
 import { distanceKm, type LonLat } from '../lib/geo'
 import { clockAt, zoneAt } from '../lib/time'
@@ -40,7 +41,7 @@ export function ispuLabel(ispu: number) {
   return ispu > ISPU_TOP ? `${ISPU_TOP}+` : String(ispu)
 }
 
-function byWorry(fine: number, bad: number) {
+function byWorry(fine: number, bad: number): ExpressionSpecification {
   return ['case', ['>', ['get', 'ispu'], 100], bad, fine]
 }
 
