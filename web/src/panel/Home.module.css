@@ -143,3 +143,7 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.top + .stories {
+  margin-top: calc(var(--s2) * -1);
+}

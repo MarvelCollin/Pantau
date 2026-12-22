@@ -27,12 +27,16 @@ function listing(names: string[]): string {
 }
 
 function Failed({ news }: { news: News }) {
+  const enabled = useStore((s) => s.enabled)
+  const covered = news.failed.every((f) => enabled.includes(f.layer))
   return (
     <div className={styles.failed} role="status">
       <p>Cannot reach {listing(news.failed.map((f) => f.name))}. That does not mean nothing happened.</p>
-      <button type="button" onClick={() => news.failed.forEach((f) => refreshLayer(f.layer))}>
-        Try again
-      </button>
+      {!covered && (
+        <button type="button" onClick={() => news.failed.forEach((f) => refreshLayer(f.layer))}>
+          Try again
+        </button>
+      )}
     </div>
   )
 }

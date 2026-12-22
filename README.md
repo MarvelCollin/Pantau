@@ -39,7 +39,10 @@ Every view has its own link, so the layers you turned on, the map position and t
 * **In Indonesia now** ranks the news: tsunami warnings, eruptions, strong or felt earthquakes, bad air, large fires, floods and aircraft emergencies. The rules are in `web/src/now/stories.ts`.
 * Choosing something never hides it. One camera (`web/src/map/camera.ts`) knows which part of the map is free and keeps the item inside it.
 * Search takes places, flights, airports, volcanoes, cameras and everyday Indonesian words such as gempa or banjir, with typos.
-* Radar and smoke share one time player. Volcanoes open in 3D and planes can be followed.
+* Radar and smoke share one time player.
+* Volcanoes rise in real 3D relief with a slow circling camera. Planes can be followed, or ridden along with as 3D models at their true height.
+* An airport opens a live arrivals and departures list, next landing first.
+* Every place, item and camera angle lives in the address, so Back works and links can be shared.
 
 | Flight with route | Volcano report |
 |---|---|

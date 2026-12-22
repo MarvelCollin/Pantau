@@ -48,7 +48,7 @@ export function LayerRow({ info, quiet }: { info: LayerInfo; quiet?: boolean }) 
         </span>
         <SwitchTrack on={on} />
       </button>
-      {on && trouble && !quiet && status?.state !== 'needs_key' && (
+      {on && trouble && !quiet && status?.fetchedAt !== undefined && status.state !== 'needs_key' && (
         <button type="button" className={styles.retry} onClick={() => refreshLayer(info.id)}>
           Try again
           <span className="sr-only"> to load {info.label.toLowerCase()}</span>
