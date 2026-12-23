@@ -33,7 +33,7 @@
       ]
     },
     {
-      "source": "/pantau/(og.png|apple-touch-icon.png|icons/.*)",
+      "source": "/pantau/(og.jpg|apple-touch-icon.png|icons/.*)",
       "headers": [
         {
           "key": "Cache-Control",
