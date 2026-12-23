@@ -5,7 +5,7 @@ export const volcanoSnapshot: GoodCopy<Volcano[]> = {
   fetchedAt: Date.parse('2026-12-22T19:24:49.000Z'),
   items: [
     { code: 'AWU', name: 'Awu', regency: 'Kepulauan Sangihe', province: 'Sulawesi Utara', elevationM: 1320, lat: 3.682846, lon: 125.45598, level: 3, vona: false, erupting: false },
-    { code: 'MER', name: 'Merapi', regency: 'Sleman, Magelang, Boyolali, Klaten', province: 'Daerah Istimewa Yogyakarta dan Jawa Tengah', elevationM: 2968, lat: -7.542, lon: 110.442, level: 3, vona: false, erupting: false },
+    { code: 'MER', name: 'Merapi', regency: 'Sleman, Magelang, Boyolali, Klaten', province: 'Daerah Istimewa Yogyakarta and Jawa Tengah', elevationM: 2968, lat: -7.542, lon: 110.442, level: 3, vona: false, erupting: false },
     { code: 'SMR', name: 'Semeru', regency: 'Lumajang, Malang', province: 'Jawa Timur', elevationM: 3676, lat: -8.108, lon: 112.92, level: 3, vona: true, erupting: true, notice: '2026SMR2411' },
     { code: 'KRA', name: 'Anak Krakatau', regency: 'Lampung Selatan', province: 'Lampung', elevationM: 157, lat: -6.102, lon: 105.423, level: 2, vona: true, erupting: false, notice: '2026KRA042' },
     { code: 'RAN', name: 'Anak Ranakah', regency: 'Manggarai', province: 'Nusa Tenggara Timur', elevationM: 2350, lat: -8.62, lon: 120.52, level: 2, vona: false, erupting: false },

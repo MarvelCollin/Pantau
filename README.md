@@ -18,11 +18,11 @@ A live map of Indonesia built only from free public data. Flights, ships, satell
 | Layer | Source | Detail panel |
 |---|---|---|
 | Flights | adsb.lol, adsb.fi | Airline, planned route with progress and arrival estimate, altitude, speed, trail, aircraft photo, follow or ride along in 3D |
-| Ships | Open Waters AIS | Vessel type, speed, course, destination, trail |
+| Ships | Open Waters AIS | Vessel type, speed, course, destination, trail. Heard around Surabaya, Batam and Singapore only |
 | Satellites | CelesTrak | Height, speed, orbit time, height range, inclination, past and future ground track |
 | Earthquakes | BMKG, USGS | Magnitude, depth, felt reports, tsunami note, other quakes nearby |
 | Volcanoes | MAGMA ESDM | Alert level, the mountain in 3D, latest observation report, seismic counts, photo, advice |
-| Fire hotspots | NASA FIRMS | Fire power, confidence, hotspots within 10 km, nearest city |
+| Fire hotspots | NASA FIRMS | Fire power, confidence, hotspots within 10 km, nearest city, the plant when the heat comes from a smelter |
 | Karhutla | SiPongi+ Kemenhut | Village, district, regency and province, confidence, satellite, hotspot count for the regency |
 | Smoke drift | SiPongi+, Open-Meteo, CAMS | Where smoke from each large fire area heads over 24 hours, distance to the nearest town, PM2.5 haze you can play through time |
 | Fire crews | SiPongi+ Kemenhut | Manggala Agni field posts, firefighting reports with area put out, ground check findings, field notes |
@@ -53,7 +53,7 @@ Every view has its own link, so the layers you turned on, the map position and t
 |---|---|
 | ![ISS with its past and future ground track](docs/screenshots/satellites.png) | ![Fire hotspots, flood reports and rain radar on the dark theme](docs/screenshots/hazards-dark.png) |
 
-<p align="center"><img src="docs/screenshots/mobile.png" alt="Pantau on a phone with an earthquake selected" width="300" /></p>
+<p align="center"><img src="docs/screenshots/mobile.png" alt="Pantau on a phone riding along with a plane" width="300" /></p>
 
 Notes on every data source, with limits and quirks, are in [research.md](research.md).
 
@@ -106,7 +106,8 @@ There are four layers of cache.
 |---|---|---|
 | `/api/flights/overview` | 30 s | 45 s, or 20 s while a region is missing |
 | `/api/flights?lat&lon` | 12 s | 20 s, from zoom 6 |
-| `/api/quakes`, `/api/ships` | 2 min | 2 min |
+| `/api/quakes` | 60 s | 60 s |
+| `/api/ships` | 2 min | 2 min |
 | `/api/reports`, `/api/cameras` | 4 to 5 min | 5 min |
 | `/api/karhutla`, `/api/air` | 15 min | 15 min |
 | `/api/volcanoes` | 30 min | 15 min |
