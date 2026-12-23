@@ -3,9 +3,11 @@ import { niceName } from '../lib/format.ts'
 import { plainPlace } from '../lib/place.ts'
 import { nearestTown } from '../map/towns.ts'
 
-export function isTsunamiRisk(quake: { tsunami?: string }): boolean {
-  if (!quake.tsunami) return false
-  return /tsunami possible/i.test(quake.tsunami) || (/berpotensi tsunami/i.test(quake.tsunami) && !/tidak/i.test(quake.tsunami))
+export function isTsunamiRisk(quake: { tsunami?: string; tsunamiRisk?: boolean }, officialDown = false): boolean {
+  const { tsunami = '', tsunamiRisk } = quake
+  if (tsunamiRisk !== undefined) return tsunamiRisk
+  if (/raised by USGS/i.test(tsunami)) return officialDown
+  return /tsunami/i.test(tsunami) && !/\b(tidak|berakhir|no)\b/i.test(tsunami)
 }
 
 const NEAR_TOWN_KM = 20

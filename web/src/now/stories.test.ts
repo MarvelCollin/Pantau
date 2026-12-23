@@ -108,3 +108,39 @@ test('a big quake fades slowly and stays above a smaller, slightly fresher one',
   assert.ok(weigh(7, 5.9) - weigh(7, 6.1) < 2)
   assert.ok(weigh(7, 23.9) - weigh(7, 24.1) < 2)
 })
+
+test('an urgent quake says that it is one, a small one only its place', () => {
+  const told = (over: Partial<Quake>) => pickStories({ now, quakes: [quake({ place: 'On land, 9 km south-west of Cianjur', ...over })] })[0].title
+  assert.equal(told({ mag: 6.7 }), 'M 6.7 earthquake, 9 km south-west of Cianjur')
+  assert.equal(told({ mag: 5.1 }), 'On land, 9 km south-west of Cianjur')
+})
+
+test('a warning that gets worse is a new warning', () => {
+  const key = (over: Partial<Quake>) => pickStories({ now, quakes: [quake({ mag: 7.2, ...over })] })[0].key
+  assert.notEqual(key({}), key({ tsunami: 'Tsunami possible' }))
+  const plane = { hex: 'abc', lat: 0, lon: 0, altFt: 9000, ground: false, military: null, seen: 0 }
+  const signal = (squawk: string) => pickStories({ now, emergencies: [{ ...plane, squawk }] })[0].key
+  assert.notEqual(signal('7600'), signal('7500'))
+})
+
+test('a quake seen before its warning is a new warning, whoever raises it', () => {
+  const before = quake({ id: 'a', mag: 7.4, tsunami: 'No tsunami threat' })
+  const [seen] = pickStories({ now, quakes: [before] })
+  assert.ok(seen.weight >= URGENT)
+  for (const after of [{ ...before, tsunami: 'Peringatan dini tsunami untuk wilayah NTT' }, { ...before, tsunamiRisk: true }]) {
+    const [warned] = pickStories({ now, quakes: [after] })
+    assert.match(warned.title, /^Tsunami possible/)
+    assert.notEqual(warned.key, seen.key)
+  }
+})
+
+test('the USGS flag warns while BMKG is silent', () => {
+  const flagged = quake({ id: 'u', source: 'USGS', mag: 7.3, lat: -8, lon: 122, tsunami: 'Tsunami flag raised by USGS' })
+  assert.match(pickStories({ now, quakes: [flagged], officialDown: true })[0].title, /^Tsunami possible/)
+  assert.doesNotMatch(pickStories({ now, quakes: [flagged] })[0].title, /^Tsunami possible/)
+})
+
+test('a quake that shook people hard stays news for a day, a damaging one for three', () => {
+  const at = (felt: string, hours: number) => pickStories({ now, quakes: [quake({ mag: 4.8, felt, time: now - hours * 3600_000 })] }).length
+  assert.deepEqual([at('IV Garut', 13), at('V Garut', 13), at('V Garut', 25), at('VI Garut', 25), at('VII Garut', 71), at('VI Garut', 73)], [0, 1, 0, 1, 1, 0])
+})

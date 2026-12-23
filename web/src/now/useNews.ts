@@ -3,7 +3,8 @@ import { aircraft } from '../layers/aircraft'
 import { useAir } from '../layers/air'
 import { distressOf } from '../layers/facts'
 import { useAircraftVersion } from '../layers/flights'
-import { provinceFires, useKarhutla } from '../layers/karhutla'
+import { provinceFires } from '../layers/hotspots'
+import { useKarhutla } from '../layers/karhutla'
 import { useQuakes } from '../layers/quakes'
 import type { LayerId } from '../layers/registry'
 import { useReports } from '../layers/reports'
@@ -12,6 +13,7 @@ import { useNow } from '../lib/useNow'
 import { latestQuake, pickStories, type Story } from './stories'
 
 const SECOND_WAVE_MS = 2500
+const QUAKES_OLD_MS = 10 * 60_000
 
 export interface News {
   stories: Story[]
@@ -43,6 +45,7 @@ export function useNews(): News {
   const reports = useReports(later)
   const planes = useAircraftVersion()
   const officialDown = !!quakes.data?.missing?.includes('BMKG')
+  const quakesOld = quakes.isError && !!quakes.data && now - quakes.data.fetchedAt > QUAKES_OLD_MS
 
   const provinces = useMemo(() => fires.data && provinceFires(fires.data.items), [fires.data])
   const stories = useMemo(
@@ -69,7 +72,7 @@ export function useNews(): News {
     latest: latestQuake(quakes.data?.items),
     waiting: !settled(quakes) || !settled(volcanoes),
     failed: [
-      ...(officialDown ? [{ layer: 'quakes' as const, name: 'earthquakes from BMKG' }] : failure('quakes', 'earthquakes from BMKG', quakes)),
+      ...(officialDown || quakesOld ? [{ layer: 'quakes' as const, name: 'earthquakes from BMKG' }] : failure('quakes', 'earthquakes from BMKG', quakes)),
       ...failure('volcanoes', 'volcano levels from MAGMA', volcanoes),
       ...failure('karhutla', 'forest fires', fires),
       ...failure('air', 'air quality', air),

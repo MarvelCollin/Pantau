@@ -10,7 +10,7 @@ import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
 import { useRipples } from '../map/useRipples'
 import { useLayerOn, useSelectedId } from '../state/store'
-import { DetailHeader, ExternalLink, Facts, Gone, Lead, Notice, Photo, Section, StaleNote } from '../ui/Detail'
+import { DetailHeader, ExternalLink, Facts, Gone, Lead, Notice, Section, StaleNote } from '../ui/Detail'
 import { Nearby } from '../ui/Nearby'
 import { isTsunamiRisk } from './facts'
 import { useLayerStatus } from './useLayerStatus'
@@ -34,7 +34,7 @@ export interface Quake {
 const DAY_MS = 24 * 3600_000
 
 export function useQuakes(enabled = true) {
-  return useEnvelope<Quake[]>({ key: 'quakes', path: '/api/quakes', enabled, staleMs: 2 * 60_000, pollMs: 2 * 60_000 })
+  return useEnvelope<Quake[]>({ key: 'quakes', path: '/api/quakes', enabled, staleMs: 60_000, pollMs: 60_000 })
 }
 
 function byMagnitude(scale: number) {
@@ -156,13 +156,13 @@ function QuakeDetail({ id }: { id: string }) {
           ['Reported by', q.source],
         ]}
       />
-      {q.shakemap && <Photo src={q.shakemap} width={640} height={640} alt={`Shake intensity map for the earthquake near ${q.place}`} credit="Shake map by BMKG" />}
       <Nearby
         title="Also within 150 km"
         layer="quakes"
         items={near.map(({ o, km }) => ({ id: o.id, label: `M ${o.mag.toFixed(1)}, ${plainPlace(o.place)}`, sub: `${formatAgo(o.time)}, ${Math.round(km)} km from this one` }))}
       />
       <Section>
+        {q.shakemap && <ExternalLink href={q.shakemap}>Shake map on BMKG</ExternalLink>}
         {q.url ? (
           <ExternalLink href={q.url}>Event page on USGS</ExternalLink>
         ) : (

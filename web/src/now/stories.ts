@@ -1,6 +1,6 @@
 import type { AirStation } from '../layers/air'
 import type { Flight } from '../layers/aircraft'
-import type { ProvinceFires } from '../layers/karhutla'
+import type { ProvinceFires } from '../layers/hotspots'
 import type { Quake } from '../layers/quakes'
 import type { LayerId } from '../layers/registry'
 import type { Report } from '../layers/reports'
@@ -38,6 +38,7 @@ const DAY = 24 * HOUR
 const BIG_QUAKE = 6.5
 const FRESH_HOURS = 6
 const STRONG_SHAKING = 5
+const DAMAGING_SHAKING = 6
 const REPEAT_COST = 13
 export const URGENT = 110
 const FIRE_FLOOR = 10
@@ -56,13 +57,24 @@ function isUnreported(q: Quake, official: Quake[], officialDown: boolean): boole
   return !official.some((o) => Math.abs(o.time - q.time) < 3 * 60_000 && distanceKm([o.lon, o.lat], [q.lon, q.lat]) < 300)
 }
 
-function shookHard(q: Quake): boolean {
-  return (feltGroups(q.felt)[0]?.high ?? 0) >= STRONG_SHAKING
+function shaking(q: Quake): number {
+  return feltGroups(q.felt)[0]?.high ?? 0
+}
+
+function feltLife(q: Quake): number {
+  if (!q.felt) return 0
+  if (shaking(q) >= DAMAGING_SHAKING) return 3 * DAY
+  return shaking(q) >= STRONG_SHAKING ? DAY : 12 * HOUR
+}
+
+function quakeLife(q: Quake, risk: boolean): number {
+  const bySize = q.mag >= BIG_QUAKE ? 7 * DAY : q.mag >= 5 || risk ? DAY : 0
+  return Math.max(bySize, feltLife(q))
 }
 
 function quakeWeight(q: Quake, hours: number): number {
   const usual = 34 + q.mag * 8 - Math.min(hours, 24) * 1.4 + Math.min(0, 24 - hours) * 0.1
-  if ((q.mag < BIG_QUAKE && !shookHard(q)) || hours >= 24) return usual
+  if ((q.mag < BIG_QUAKE && shaking(q) < STRONG_SHAKING) || hours >= 24) return usual
   const fresh = 122 + q.mag - Math.min(hours, FRESH_HOURS) * 2
   const faded = Math.max(0, hours - FRESH_HOURS) / (24 - FRESH_HOURS)
   return Math.max(usual, fresh + (usual - fresh) * faded)
@@ -70,19 +82,20 @@ function quakeWeight(q: Quake, hours: number): number {
 
 function quakeStories(quakes: Quake[], now: number, officialDown: boolean): Story[] {
   const official = quakes.filter((q) => q.source === 'BMKG')
-  const recent = quakes.filter((q) => (q.source === 'BMKG' || isUnreported(q, official, officialDown)) && now - q.time < (q.mag >= BIG_QUAKE ? 7 * DAY : DAY))
-  const notable = recent.filter((q) => (isTsunamiRisk(q) && now - q.time < DAY) || q.mag >= 5 || (q.felt && now - q.time < 12 * HOUR))
-  return notable
+  return quakes
+    .filter((q) => (q.source === 'BMKG' || isUnreported(q, official, officialDown)) && now - q.time < quakeLife(q, isTsunamiRisk(q, officialDown)))
     .map((q): Story => {
       const hours = (now - q.time) / HOUR
-      const risk = isTsunamiRisk(q) && hours < 24
+      const risk = isTsunamiRisk(q, officialDown) && hours < 24
+      const weight = risk ? 200 - hours : quakeWeight(q, hours)
+      const place = plainPlace(q.place)
       return {
-        key: `quake-${q.id}`,
+        key: `${risk ? 'tsunami' : 'quake'}-${q.id}`,
         layer: 'quakes',
         id: q.id,
-        weight: risk ? 200 - hours : quakeWeight(q, hours),
-        title: risk ? `Tsunami possible after M ${q.mag.toFixed(1)}` : plainPlace(q.place),
-        sub: [formatAgo(q.time, now), risk ? plainPlace(q.place) : q.felt ? 'people felt it' : `${Math.round(q.depthKm)} km deep`].join(', '),
+        weight,
+        title: risk ? `Tsunami possible after M ${q.mag.toFixed(1)}` : weight >= URGENT ? `M ${q.mag.toFixed(1)} earthquake, ${place.replace(/^(On land|At sea), /, '')}` : place,
+        sub: [formatAgo(q.time, now), risk ? place : q.felt ? 'people felt it' : `${Math.round(q.depthKm)} km deep`].join(', '),
         figure: q.mag.toFixed(1),
         tone: risk ? 'var(--danger)' : 'var(--c-quakes)',
       }
@@ -167,7 +180,7 @@ function reportStories(reports: Report[], now: number): Story[] {
 
 function emergencyStories(flights: Flight[]): Story[] {
   return flights.map((f) => ({
-    key: `emergency-${f.hex}`,
+    key: `emergency-${f.hex}-${distressOf(f)}`,
     layer: 'flights' as const,
     id: f.hex,
     weight: 120,
