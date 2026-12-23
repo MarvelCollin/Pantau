@@ -8,6 +8,7 @@ import { Sheet } from './panel/Sheet'
 import { SidePanel } from './panel/SidePanel'
 import { useStore } from './state/store'
 import { useContentKey, useEscape, usePanelFocus } from './panel/usePanel'
+import { MapGuard } from './map/MapGuard'
 import { MapUi } from './ui/MapUi'
 import { Telemetry } from './ui/Telemetry'
 import styles from './App.module.css'
@@ -52,11 +53,13 @@ export default function App() {
         )}
       </aside>
       <main id="map" tabIndex={-1} className={styles.map}>
-        <Suspense fallback={null}>
-          <MapView>
-            <DataLayers />
-          </MapView>
-        </Suspense>
+        <MapGuard data={<DataLayers />}>
+          <Suspense fallback={null}>
+            <MapView>
+              <DataLayers />
+            </MapView>
+          </Suspense>
+        </MapGuard>
         <MapUi />
       </main>
       <Telemetry />

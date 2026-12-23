@@ -1,0 +1,37 @@
+.missing {
+  position: absolute;
+  top: 88px;
+  right: var(--s4);
+  left: var(--s4);
+  display: grid;
+  gap: var(--s3);
+  justify-items: center;
+  max-width: 340px;
+  margin-inline: auto;
+  padding: var(--s4);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  box-shadow: var(--float);
+  color: var(--ink);
+  text-align: center;
+}
+
+.missing p {
+  margin: 0;
+}
+
+.missing button {
+  min-height: 44px;
+  padding: 0 var(--s4);
+  border: 0;
+  border-radius: 22px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font: inherit;
+  font-weight: 650;
+}
+
+:root[data-shell='side'] .missing {
+  top: 40%;
+  left: 400px;
+}
