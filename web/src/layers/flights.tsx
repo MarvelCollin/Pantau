@@ -253,17 +253,10 @@ function FlightsLayer() {
     if (!map || !on || !raised) return
     const layer = new PlaneModels()
     layer.body = theme === 'dark' ? [0.86, 0.91, 0.93] : [1, 1, 1]
-    const add = () => {
-      if (!map.getLayer(layer.id)) map.addLayer(layer, map.getLayer('flights-ring') ? 'flights-ring' : undefined)
-    }
-    const restore = () => map.once('style.load', add)
-    add()
-    map.on('webglcontextrestored', restore)
+    map.addLayer(layer, map.getLayer('flights-ring') ? 'flights-ring' : undefined)
     models.current = layer
     return () => {
       models.current = null
-      map.off('webglcontextrestored', restore)
-      map.off('style.load', add)
       layer.leave()
       setTimeout(() => {
         if (map.style && map.getLayer(layer.id)) map.removeLayer(layer.id)

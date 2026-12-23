@@ -85,6 +85,7 @@ class CameraController {
   private orbitStoppedAt = -Infinity
   private side = RIDE_SIDE
   touched = false
+  unused = false
   roams: () => boolean = () => false
   private dragged = false
   heightsReady: () => boolean = () => true
@@ -151,6 +152,7 @@ class CameraController {
   private onZoom = (event: { originalEvent?: Event }) => {
     if (!event.originalEvent) return
     this.touched = true
+    this.unused = false
     this.framed = false
   }
 
@@ -173,6 +175,7 @@ class CameraController {
 
   private onDrag = (event: { originalEvent?: Event }) => {
     this.touched = true
+    this.unused = false
     this.dragged = true
     this.framed = false
     this.goal = null
@@ -276,6 +279,7 @@ class CameraController {
   go(target: LonLat, zoom?: number, extra: Pick<EaseToOptions, 'pitch' | 'bearing'> = {}) {
     const map = this.map
     if (!map) return
+    this.unused = false
     this.subject = target
     const from = map.project(target)
     const { width, height } = this.size()
@@ -344,6 +348,7 @@ class CameraController {
   back(view: View) {
     const map = this.map
     if (!map) return
+    this.unused = false
     const [lon, lat, zoom] = view
     this.subject = null
     this.staged = false
@@ -366,6 +371,7 @@ class CameraController {
     const down = margin + (this.insets.top + this.insets.bottom - (now.top ?? 0) - (now.bottom ?? 0)) / 2
     const fitted = map.cameraForBounds(bounds, { padding: { left: across, right: across, top: down, bottom: down } })
     if (!fitted) return
+    this.unused = false
     this.subject = null
     this.staged = false
     const { lng, lat } = fitted.center as { lng: number; lat: number }
@@ -389,6 +395,7 @@ class CameraController {
     const map = this.map
     if (!map) return
     this.touched = true
+    this.unused = false
     this.run({ zoom: (this.pending().zoom ?? map.getZoom()) + step }, 260)
   }
 
@@ -443,6 +450,7 @@ class CameraController {
   orbit(target: LonLat, zoom: number, { onTilt, onEnd }: { onTilt: () => void; onEnd: () => void }) {
     const map = this.map
     if (!map) return
+    this.unused = false
     const calm = prefersReducedMotion()
     this.subject = target
     this.run({ center: target, zoom, pitch: ARRIVE_PITCH }, ARRIVE_MS, this.size().height * ORBIT_SKY)

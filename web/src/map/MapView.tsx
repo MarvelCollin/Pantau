@@ -143,6 +143,7 @@ export function MapView({ children }: { children: ReactNode }) {
     if (!from) {
       camera.fit(INDONESIA, 0)
       if (!useStore.getState().selection && !prefersReducedMotion()) camera.stepBack(0.9)
+      camera.unused = true
     }
 
     let publishedAt = 0
@@ -211,16 +212,39 @@ export function MapView({ children }: { children: ReactNode }) {
     const intro = () => {
       clearTimeout(introTimer)
       instance.off('load', intro)
-      if (!from && !camera.touched && !useStore.getState().selection) camera.fit(INDONESIA, 1500)
+      const { selection, tilted } = useStore.getState()
+      if (!camera.unused || selection) return
+      camera.fit(INDONESIA, 1500)
+      if (tilted) camera.tilt(true)
     }
-    instance.once('style.load', () => {
-      registerIcons(instance)
-      instance.addSource('selection', { type: 'geojson', data: emptyCollection })
+    const open = () => {
       publish()
-      setMap(instance)
       if (from && from.pitch > 12) useStore.setState({ tilted: true, bearing: from.bearing })
+      if (from) return
       instance.on('load', intro)
       introTimer = window.setTimeout(intro, INTRO_WAIT_MS)
+    }
+    let opened = false
+    let graphicsLost = false
+    instance.on('webglcontextlost', () => {
+      graphicsLost = true
+      styled = false
+      setTooltip(null)
+      setMap(null)
+    })
+    instance.on('style.load', () => {
+      if (graphicsLost) {
+        graphicsLost = false
+        instance.setStyle(buildStyle(useStore.getState().theme), { diff: false })
+        return
+      }
+      registerIcons(instance)
+      instance.addSource('selection', { type: 'geojson', data: emptyCollection })
+      styled = true
+      updateTerrain()
+      setMap(instance)
+      if (!opened) open()
+      opened = true
     })
     instance.on('moveend', () => {
       publishSoon()
@@ -237,13 +261,6 @@ export function MapView({ children }: { children: ReactNode }) {
       if (useStore.getState().tilted !== on) useStore.setState({ tilted: on })
     })
     instance.on('render', watchFrames)
-    instance.on('webglcontextlost', () => {
-      styled = false
-    })
-    instance.on('style.load', () => {
-      styled = true
-      updateTerrain()
-    })
 
     const lostTiles = new Map<string, TileAt[]>()
     instance.on('error', (e: object) => {
@@ -253,6 +270,7 @@ export function MapView({ children }: { children: ReactNode }) {
       lostTiles.set(sourceId, [...(lostTiles.get(sourceId) ?? []), { x, y, z }].slice(-MAX_LOST))
     })
     const reloadLost = () => {
+      if (!styled) return
       for (const [id, tiles] of lostTiles) if (instance.getSource(id)) instance.refreshTiles(id, tiles)
       lostTiles.clear()
     }
