@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import type { Feature } from 'geojson'
-import { formatAgo, formatCoord, formatNumber } from '../lib/format'
+import { formatAgo, formatCoord, formatNumber, plural } from '../lib/format'
 import type { LonLat } from '../lib/geo'
 import { useNow } from '../lib/useNow'
 import { useMap } from '../map/context'
@@ -13,6 +13,7 @@ import { serverClock } from '../motion/clock'
 import { Tracker, frameInterval, type Fix } from '../motion/tracker'
 import { useLayerOn, useSelectedId, useStore } from '../state/store'
 import { DetailHeader, ExternalLink, Facts, Gone, More, Section, StaleNote, Stats } from '../ui/Detail'
+import { gather } from './crowd'
 import { TrailBook, trailLine } from './trails'
 import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
@@ -35,6 +36,7 @@ export interface Ship {
 
 const KNOT_MS = 0.514444
 const MOVING_KN = 0.5
+const UNDER_WAY_KN = 2
 const TRAIL_MS = 60 * 60_000
 
 const statusNames = ['Under way', 'At anchor', 'Not under command', 'Hard to manoeuvre', 'Limited by its draught', 'Moored', 'Aground', 'Fishing', 'Under sail']
@@ -63,8 +65,12 @@ function courseOf(s: Ship): number | undefined {
   return s.course ?? s.heading ?? undefined
 }
 
+function isMadeFast(s: Ship): boolean {
+  return s.status === 1 || s.status === 5
+}
+
 function isMoving(s: Ship): boolean {
-  return (speedOf(s) ?? 0) > MOVING_KN && s.status !== 1 && s.status !== 5
+  return (speedOf(s) ?? 0) > (isMadeFast(s) ? UNDER_WAY_KN : MOVING_KN)
 }
 
 function shipName(s: Ship): string {
@@ -73,9 +79,12 @@ function shipName(s: Ship): string {
 
 function stateOf(s: Ship): string {
   if (speedOf(s) === undefined && s.status === undefined) return 'Speed not sent'
-  if (!isMoving(s) && (speedOf(s) ?? 0) <= MOVING_KN) return s.status === 1 || s.status === 5 ? statusNames[s.status] : 'Not moving'
-  return s.status !== undefined ? (statusNames[s.status] ?? 'Under way') : 'Under way'
+  const named = s.status === undefined ? undefined : statusNames[s.status]
+  if (!isMoving(s)) return isMadeFast(s) && named ? named : 'Not moving'
+  return isMadeFast(s) || !named ? 'Under way' : named
 }
+
+const INTERACTIVE = ['ships-icon', 'ships-crowd']
 
 const trails = new TrailBook()
 const tracker = new Tracker({ coastMs: 8 * 60_000, easeMs: 2 * 60_000, snapM: 3000 })
@@ -126,10 +135,28 @@ function ShipsLayer() {
         },
         paint: { ...labelPaint(palette), 'icon-opacity': ['case', ['==', ['get', 'moving'], 1], 1, 0.7] },
       } as LayerSpec,
+      {
+        id: 'ships-crowd',
+        type: 'circle',
+        filter: ['==', ['get', 'role'], 'crowd'],
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['get', 'count'], 6, 11, 100, 15, 1000, 20],
+          'circle-color': palette.v('--c-ships'),
+          'circle-stroke-color': palette.line,
+          'circle-stroke-width': 2,
+        },
+      } as LayerSpec,
+      {
+        id: 'ships-crowd-count',
+        type: 'symbol',
+        filter: ['==', ['get', 'role'], 'crowd'],
+        layout: { 'text-field': ['to-string', ['get', 'count']], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true },
+        paint: { 'text-color': palette.line },
+      } as LayerSpec,
     ],
     [palette],
   )
-  const push = useMapLayer({ owner: 'ships', sourceId: 'ships', layers: specs, visible: on, interactive: ['ships-icon'], moving: true })
+  const push = useMapLayer({ owner: 'ships', sourceId: 'ships', layers: specs, visible: on, interactive: INTERACTIVE, moving: true })
 
   const draw = useCallback(
     (now: number) => {
@@ -137,21 +164,23 @@ function ShipsLayer() {
       const time = serverClock.now(now)
       const zoom = map.getZoom()
       const features: Feature[] = []
-      let wait = 5000
-      for (const s of env.items) {
+      const point = (at: LonLat, properties: Feature['properties']) => features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties })
+      const placed = env.items.flatMap((s) => {
         const id = String(s.mmsi)
         const pose = tracker.pose(id, time)
-        if (!pose) continue
-        const at: LonLat = [pose.lon, pose.lat]
+        return pose ? [{ id, s, course: pose.course, at: [pose.lon, pose.lat] as LonLat }] : []
+      })
+      const chosen = placed.filter((p) => p.id === selected)
+      const { crowds, alone } = gather(placed.filter((p) => p.id !== selected), zoom)
+      let wait = 5000
+      for (const { id, s, course, at } of [...alone, ...chosen]) {
         const moving = isMoving(s)
-        if (moving) wait = Math.min(wait, frameInterval((speedOf(s) ?? 0) * KNOT_MS, pose.lat, zoom))
-        features.push({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: at },
-          properties: { id, role: 'ship', course: pose.course, known: courseOf(s) === undefined ? 0 : 1, moving: moving ? 1 : 0, label: shipName(s), title: [shipName(s), typeName(s.shipType), stateOf(s).toLowerCase()].filter(Boolean).join(', ') },
-        })
-        if (id !== selected) continue
-        features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'ring' } })
+        if (moving) wait = Math.min(wait, frameInterval((speedOf(s) ?? 0) * KNOT_MS, at[1], zoom))
+        point(at, { id, role: 'ship', course, known: courseOf(s) === undefined ? 0 : 1, moving: moving ? 1 : 0, label: shipName(s), title: [shipName(s), typeName(s.shipType), stateOf(s).toLowerCase()].filter(Boolean).join(', ') })
+      }
+      for (const { center, members, zoom: opens } of crowds) point(center, { id: `crowd-${members[0].id}`, role: 'crowd', count: members.length, opens, title: `${plural(members.length, 'ship')} here, click to look closer` })
+      for (const { id, at } of chosen) {
+        point(at, { role: 'ring' })
         const line = trailLine(trails.get(id), at, time - TRAIL_MS)
         if (line.length > 1) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties: { role: 'trail' } })
       }
@@ -169,7 +198,7 @@ function ShipsLayer() {
     if (pose) settle(selection, [pose.lon, pose.lat])
   }, [map, selection, selected, env])
 
-  useLayerStatus('ships', on, query, { count: env?.items.length, note: 'heard in the last 45 min', staleAfterMs: 10 * 60_000 })
+  useLayerStatus('ships', on, query, { count: env?.items.length, note: 'heard in the last 30 min', staleAfterMs: 10 * 60_000 })
   return null
 }
 
@@ -177,7 +206,7 @@ function ShipDetail({ id }: { id: string }) {
   const { data } = useShips()
   const now = useNow(5000)
   const s = data?.items.find((i) => String(i.mmsi) === id)
-  if (!s) return <Gone layer="ships" loading={data ? false : undefined} what="This ship moved out of receiver range." />
+  if (!s) return <Gone layer="ships" loading={data ? false : undefined} what="This ship has not been heard for 30 minutes, or it left the waters near a listening port." />
   const knots = speedOf(s)
   const course = courseOf(s)
   const pose = tracker.pose(id, serverClock.now(now))

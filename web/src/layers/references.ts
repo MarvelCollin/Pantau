@@ -14,7 +14,9 @@ export const references: Record<LayerId | 'point' | 'basemap', Reference[]> = {
     { name: 'adsbdb', what: 'Routes not in the standing data', url: 'https://www.adsbdb.com' },
     { name: 'Planespotters', what: 'Aircraft photos', url: 'https://www.planespotters.net/photo/api' },
   ],
-  ships: [{ name: 'aisstream.io', what: 'Live AIS ship positions', url: 'https://aisstream.io/documentation' }],
+  ships: [
+    { name: 'Open Waters AIS', what: 'Live ship positions from volunteer receivers. Contains information from the Open Waters AIS volunteer database, available under the Open Database License (ODbL) 1.0', url: 'https://openwaters.io/ais/faq/license/' },
+  ],
   satellites: [
     { name: 'CelesTrak', what: 'Orbital elements', url: 'https://celestrak.org/NORAD/documentation/gp-data-formats.php' },
     { name: 'satellite.js', what: 'Orbit calculation in your browser', url: 'https://github.com/shashwatak/satellite-js' },
