@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
+import { camera } from './camera'
 import { useMap } from './context'
 
-export function useMotionLoop(active: boolean, draw: (now: number) => number, wakeOn: unknown) {
+export function useMotionLoop(active: boolean, draw: (now: number) => number, wakeOn: unknown, everyMove = false) {
   const map = useMap()
   const drawRef = useRef(draw)
   drawRef.current = draw
@@ -19,16 +20,19 @@ export function useMotionLoop(active: boolean, draw: (now: number) => number, wa
         if (Number.isFinite(wait)) timer = window.setTimeout(run, Math.max(0, wait - 8))
       })
     }
+    const moved = () => {
+      if (everyMove || !camera.gliding) run()
+    }
     run()
     document.addEventListener('visibilitychange', run)
-    map.on('moveend', run)
+    map.on('moveend', moved)
     map.on('pitchend', run)
     return () => {
       cancelAnimationFrame(frame)
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', run)
-      map.off('moveend', run)
+      map.off('moveend', moved)
       map.off('pitchend', run)
     }
-  }, [map, active, wakeOn])
+  }, [map, active, wakeOn, everyMove])
 }
