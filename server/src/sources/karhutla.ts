@@ -1,5 +1,6 @@
 import { cached, isLastKnownGood, Loaded } from '../lib/cache.js'
 import { fetchJson, round, UpstreamError } from '../lib/http.js'
+import { industryAt } from './industry.js'
 import { loadVolcanoes, VOLCANO_POLICY, type Volcano } from './volcanoes.js'
 
 export const SIPONGI_API = 'https://opsroom.sipongidata.my.id/api'
@@ -16,7 +17,8 @@ export type KarhutlaHotspot = [
   time: number,
   place: number,
   detections: number,
-  volcano?: string,
+  volcano?: string | null,
+  industry?: string,
 ]
 
 export interface NearVolcano {
@@ -113,6 +115,8 @@ export async function loadKarhutla(): Promise<Loaded<Karhutla>> {
       Math.max(1, Number(p.counter) || 1),
     ]
     const volcano = nearVolcano(lat, lon, volcanoes)
+    const industry = volcano ? undefined : industryAt(lat, lon)
+    if (industry) hotspot.push(null, industry)
     if (volcano) {
       hotspot.push(volcano.code)
       near[volcano.code] = { name: volcano.name, level: volcano.level, lat: volcano.lat, lon: volcano.lon }
@@ -120,7 +124,7 @@ export async function loadKarhutla(): Promise<Loaded<Karhutla>> {
     hotspots.push(hotspot)
   }
 
-  if (hotspots.length === 0) throw new UpstreamError('SiPongi', 502)
+  if (hotspots.length === 0 && body.features.length > 0) throw new UpstreamError('SiPongi', 502)
   hotspots.sort((a, b) => b[4] - a[4])
   return new Loaded({ places, hotspots, volcanoes: near }, { missing: current ? [] : ['MAGMA'], retryInSec: current ? undefined : 120 })
 }

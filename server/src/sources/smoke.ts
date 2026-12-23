@@ -39,7 +39,7 @@ const MAX_CELLS = 220
 const BATCH = 110
 const BOX = { south: -11, north: 6, west: 94, east: 141 }
 
-interface Cluster {
+export interface Cluster {
   key: string
   lat: number
   lon: number
@@ -48,10 +48,10 @@ interface Cluster {
   regencies: Map<string, { count: number; province: string }>
 }
 
-function clusters(data: Karhutla): Cluster[] {
+export function clusters(data: Karhutla): Cluster[] {
   const bins = new Map<string, Cluster>()
   for (const h of data.hotspots) {
-    if (h[2] === 'l' || h[7]) continue
+    if (h[2] === 'l' || h[7] || h[8]) continue
     const key = `${Math.floor(h[0] / BIN) * BIN},${Math.floor(h[1] / BIN) * BIN}`
     const c = bins.get(key) ?? { key, lat: 0, lon: 0, count: 0, high: 0, regencies: new Map() }
     c.lat += h[0]
@@ -220,8 +220,6 @@ export async function loadSmoke(): Promise<Loaded<Smoke>> {
     forecast('Open-Meteo', 'https://api.open-meteo.com/v1/forecast', 'wind_speed_925hPa,wind_direction_925hPa', sourcePoints).catch(() => undefined),
   ])
 
-  if (!air) missing.push('Open-Meteo Air Quality')
-
   const start = winds[0]?.hourly.time[0]
   if (!start) throw new UpstreamError('Open-Meteo', 502)
 
@@ -244,6 +242,8 @@ export async function loadSmoke(): Promise<Loaded<Smoke>> {
     for (let t = 0; t <= HOURS; t += PM_STEP) pmSteps.push(Math.round(pm[t - offset] ?? -1))
     cells.push([lat, lon, round(h.wind_speed_10m?.[0] ?? 0, 1), Math.round(h.wind_direction_10m?.[0] ?? 0), ...pmSteps])
   })
+
+  if (!cells.some(([, , , , ...pm25]) => pm25.some((value) => value >= 0))) missing.push('Open-Meteo Air Quality')
 
   const locals: Local[] = (sourceWinds ?? []).map((f, i) => {
     const u: number[] = []
