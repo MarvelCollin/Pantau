@@ -140,11 +140,12 @@ export function MapView({ children }: { children: ReactNode }) {
     camera.attach(instance)
     camera.roams = () => useStore.getState().enabled.includes('satellites')
     if (import.meta.env.DEV) Object.assign(window, { pantauMap: instance, pantauStore: useStore, pantauCamera: camera })
-    if (!from) {
+    const stand = () => {
       camera.fit(INDONESIA, 0)
       if (!useStore.getState().selection && !prefersReducedMotion()) camera.stepBack(0.9)
       camera.unused = true
     }
+    if (!from) stand()
 
     let publishedAt = 0
     let publishTimer = 0
@@ -218,6 +219,7 @@ export function MapView({ children }: { children: ReactNode }) {
       if (tilted) camera.tilt(true)
     }
     const open = () => {
+      if (camera.unused && !useStore.getState().selection) stand()
       publish()
       if (from && from.pitch > 12) useStore.setState({ tilted: true, bearing: from.bearing })
       if (from) return
@@ -344,7 +346,8 @@ export function MapView({ children }: { children: ReactNode }) {
     if (!map) return
     if (knownTilt.current === tilted) return
     knownTilt.current = tilted
-    if (useStore.getState().orbiting === null && map.getPitch() > 12 !== tilted) camera.tilt(tilted)
+    if (tilted && useStore.getState().orbiting !== null) return
+    if (map.getPitch() > 12 !== tilted) camera.tilt(tilted)
   }, [map, tilted])
 
   const spot = useStore((s) => (s.picks.length > 0 ? s.spot : null))

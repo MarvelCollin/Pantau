@@ -23,6 +23,7 @@ interface Goal {
 interface Frame {
   view: View
   refit: (duration: number) => void
+  room: string
 }
 
 const REVEAL_MARGIN = 64
@@ -356,12 +357,22 @@ class CameraController {
     const here = map.project([lon, lat])
     const centre = openCentre(this.size(), this.insets)
     const steps = Math.abs(map.getZoom() - zoom)
+    const glide = Math.min(1400, 600 + steps * 130)
     if (this.frame && sameView(view, this.frame.view)) {
-      this.frame.refit(Math.min(1400, 600 + steps * 130))
+      if (this.frame.room !== this.roomKey) return this.frame.refit(glide)
+      const [x, y, z] = this.frame.view
+      this.run({ center: [x, y], zoom: z, pitch: 0, bearing: 0 }, glide, 0)
+      this.framed = true
       return
     }
     if (steps < 0.05 && map.getPitch() < 1 && Math.hypot(here.x - centre.x, here.y - centre.y) < 12) return
-    this.run({ center: [lon, lat], zoom, pitch: 0, bearing: 0 }, Math.min(1400, 600 + steps * 130), 0)
+    this.run({ center: [lon, lat], zoom, pitch: 0, bearing: 0 }, glide, 0)
+  }
+
+  private get roomKey(): string {
+    const { width, height } = this.size()
+    const { top, right, bottom, left } = this.insets
+    return [width, height, top, right, bottom, left].join()
   }
 
   fit(bounds: LngLatBoundsLike, duration = 900, margin = 12, maxZoom = 24) {
@@ -378,7 +389,7 @@ class CameraController {
     const { lng, lat } = fitted.center as { lng: number; lat: number }
     const zoom = Math.min(fitted.zoom ?? 0, maxZoom)
     this.run({ center: [lng, lat], zoom, bearing: 0, pitch: 0 }, duration, 0)
-    this.frame = { view: [lng, lat, zoom], refit: (ms) => this.fit(bounds, ms, margin, maxZoom) }
+    this.frame = { view: [lng, lat, zoom], room: this.roomKey, refit: (ms) => this.fit(bounds, ms, margin, maxZoom) }
     this.framed = true
   }
 
