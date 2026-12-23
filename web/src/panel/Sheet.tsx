@@ -48,8 +48,9 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
   const height = useRef(0)
   const [stops, setStops] = useState<Stops>({ peek: 148, half: 320, full: 600 })
   const shown = stops[detent]
-  const shownRef = useRef(shown)
-  shownRef.current = shown
+  const live = useRef({ stops, shown })
+  live.current = { stops, shown }
+  const dragged = useRef(false)
 
   const measure = useCallback(() => {
     const el = root.current
@@ -72,15 +73,12 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
     }
   }, [measure, contentKey])
 
-  const place = useCallback(
-    (visible: number, moving: boolean) => {
-      const el = root.current
-      if (!el) return
-      el.dataset.moving = String(moving || !painted.current)
-      el.style.transform = `translate3d(0, ${stops.full - visible}px, 0)`
-    },
-    [stops.full],
-  )
+  const place = useCallback((visible: number, moving: boolean) => {
+    const el = root.current
+    if (!el) return
+    el.dataset.moving = String(moving || !painted.current)
+    el.style.transform = `translate3d(0, ${live.current.stops.full - visible}px, 0)`
+  }, [])
 
   useLayoutEffect(() => {
     const el = root.current
@@ -89,7 +87,7 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
       void el.offsetHeight
     }
     height.current = stops.full
-    if (drag.current?.mode !== 'sheet') place(shown, false)
+    if (drag.current?.mode !== 'sheet' && !dragged.current) place(shown, false)
     const covered = Math.min(shown, stops.half)
     setOpenArea({ left: 0, bottom: covered, top: SEARCH_SPACE + safeTop() })
     camera.setInsets({ left: 0, right: 0, bottom: covered + (player ? player + PLAYER_GAP : 0), top: SEARCH_SPACE + safeTop() }, calm.current && !busy)
@@ -115,13 +113,33 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
     const scroller = body.current
     if (!el || !scroller) return
 
+    let held: EventTarget | null = null
+    const release = () => {
+      held?.removeEventListener('touchmove', orphaned)
+      held?.removeEventListener('touchend', orphaned)
+      held?.removeEventListener('touchcancel', orphaned)
+      held = null
+    }
     const start = (e: TouchEvent) => {
+      release()
       if (e.touches.length !== 1) {
+        if (drag.current?.mode === 'sheet') place(live.current.shown, false)
         drag.current = null
         return
       }
       const t = e.touches[0]
-      drag.current = { startY: t.clientY, startX: t.clientX, from: shownRef.current, at: t.clientY, time: e.timeStamp, speed: 0, sideways: false, mode: 'undecided' }
+      drag.current = { startY: t.clientY, startX: t.clientX, from: live.current.shown, at: t.clientY, time: e.timeStamp, speed: 0, sideways: false, mode: 'undecided' }
+      held = e.target
+      held?.addEventListener('touchmove', orphaned)
+      held?.addEventListener('touchend', orphaned)
+      held?.addEventListener('touchcancel', orphaned)
+    }
+    const grab = (d: Drag, y: number, time: number) => {
+      d.mode = 'sheet'
+      d.from = live.current.shown
+      d.startY = y
+      d.at = y
+      d.time = time
     }
     const move = (e: TouchEvent) => {
       const d = drag.current
@@ -132,20 +150,19 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
       if (d.mode === 'undecided') {
         if (Math.hypot(dx, dy) < 6) return
         const inBody = scroller.contains(e.target as Node)
-        const scrolls = shownRef.current >= stops.full - 1 && inBody && (dy < 0 || scroller.scrollTop > 0)
+        const scrolls = live.current.shown >= live.current.stops.full - 1 && inBody && (dy < 0 || scroller.scrollTop > 0)
         d.sideways = Math.abs(dx) > Math.abs(dy)
-        d.mode = d.sideways || scrolls ? 'content' : 'sheet'
-        d.startY = t.clientY
-        d.at = t.clientY
-        d.time = e.timeStamp
-        if (d.mode === 'sheet' && e.cancelable) e.preventDefault()
+        if (d.sideways || scrolls) {
+          d.mode = 'content'
+          d.at = t.clientY
+          return
+        }
+        grab(d, t.clientY, e.timeStamp)
+        if (e.cancelable) e.preventDefault()
         return
       }
       if (d.mode === 'content' && !d.sideways && scroller.scrollTop <= 0 && t.clientY > d.at) {
-        d.mode = 'sheet'
-        d.startY = t.clientY
-        d.at = t.clientY
-        d.time = e.timeStamp
+        grab(d, t.clientY, e.timeStamp)
         return
       }
       if (d.mode !== 'sheet') {
@@ -157,29 +174,37 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
       d.speed = d.speed * 0.4 + ((t.clientY - d.at) / elapsed) * 0.6
       d.at = t.clientY
       d.time = e.timeStamp
-      place(Math.max(72, Math.min(stops.full, d.from - (t.clientY - d.startY))), true)
+      place(Math.max(72, Math.min(live.current.stops.full, d.from - (t.clientY - d.startY))), true)
     }
     const end = (e: TouchEvent) => {
+      release()
       const d = drag.current
       drag.current = null
       if (d?.mode !== 'sheet') return
       const visible = d.from - (d.at - d.startY)
       const speed = e.timeStamp - d.time > 90 ? 0 : d.speed
-      const next = flingTarget(visible, speed, stops)
-      if (next === useStore.getState().detent) place(stops[next], false)
+      const next = flingTarget(visible, speed, live.current.stops)
+      place(live.current.stops[next], false)
       setDetent(next)
+    }
+    const orphaned = (event: Event) => {
+      const e = event as TouchEvent
+      if (el.contains(e.target as Node)) return
+      if (e.type === 'touchmove') move(e)
+      else end(e)
     }
     el.addEventListener('touchstart', start, { passive: true })
     el.addEventListener('touchmove', move, { passive: false })
     el.addEventListener('touchend', end)
     el.addEventListener('touchcancel', end)
     return () => {
+      release()
       el.removeEventListener('touchstart', start)
       el.removeEventListener('touchmove', move)
       el.removeEventListener('touchend', end)
       el.removeEventListener('touchcancel', end)
     }
-  }, [stops, place, setDetent])
+  }, [place, setDetent])
 
   const step = (by: 1 | -1) => setDetent(order[Math.max(0, Math.min(2, order.indexOf(detent) + by))])
 
@@ -189,18 +214,24 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
     let at = startY
     const move = (ev: globalThis.PointerEvent) => {
       at = ev.clientY
-      if (Math.abs(at - startY) > 4) place(Math.max(72, Math.min(stops.full, shown - (at - startY))), true)
+      if (Math.abs(at - startY) > 4) dragged.current = true
+      if (dragged.current) place(Math.max(72, Math.min(live.current.stops.full, shown - (at - startY))), true)
     }
     const up = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
-      if (Math.abs(at - startY) <= 4) return
-      const next = flingTarget(shown - (at - startY), 0, stops)
-      place(stops[next], false)
+      window.removeEventListener('pointercancel', up)
+      if (!dragged.current) return
+      setTimeout(() => {
+        dragged.current = false
+      })
+      const next = flingTarget(shown - (at - startY), 0, live.current.stops)
+      place(live.current.stops[next], false)
       setDetent(next)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -229,7 +260,9 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
         className={styles.handle}
         aria-label={detent === 'full' ? 'Make the panel smaller' : 'Make the panel bigger'}
         aria-expanded={detent !== 'peek'}
-        onClick={() => setDetent(detent === 'full' ? 'peek' : detent === 'half' ? 'full' : 'half')}
+        onClick={() => {
+          if (!dragged.current) setDetent(detent === 'full' ? 'peek' : detent === 'half' ? 'full' : 'half')
+        }}
         onKeyDown={onKeyDown}
         onPointerDown={onHandlePointer}
       />

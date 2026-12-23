@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { MapPin } from '@phosphor-icons/react'
 import { aircraft, servesAirport } from '../layers/aircraft'
 import { useAircraftVersion } from '../layers/flights'
@@ -10,12 +10,17 @@ import { INDONESIA, camera, type LonLat } from '../map/camera'
 import { useStore } from '../state/store'
 import { LayerMark } from '../ui/Mark'
 import { flightFeed, geoResults, localResults, missingFlight, viewLayers, type GeoHit, type Result } from './results'
+import { spokenFlight } from './understand'
 import styles from './Search.module.css'
 
 const EXAMPLES = ['Jakarta', 'Merapi', 'Garuda', 'Banjir', 'Gempa', 'Malioboro']
 const GEO_BELOW = 6
 const TYPING_MS = 280
 const FLIGHT_NUMBER = /^(?:[a-z]{2,3}|[a-z]\d|\d[a-z])\s?\d{1,4}[a-z]?$/i
+
+function flightAsked(text: string): string | undefined {
+  return FLIGHT_NUMBER.test(text) ? text.toUpperCase() : spokenFlight(text)[0]
+}
 
 export function warmSearch() {
   for (const id of ['volcanoes', 'cameras', 'quakes', 'reports'] as const) prefetchLayer(id)
@@ -53,14 +58,13 @@ function useResults(text: string) {
   const local = useMemo(() => localResults(text), [text, planes, tick])
   const settled = useSettled(text.trim(), TYPING_MS)
   const strong = local.filter((r) => r.score >= 80).length
-  const wanted = settled.length >= 3 && strong < GEO_BELOW && !FLIGHT_NUMBER.test(settled)
+  const wanted = settled.length >= 3 && strong < GEO_BELOW && !flightAsked(settled)
   const geo = useQuery({
     queryKey: ['geocode', settled.toLowerCase()],
     queryFn: ({ signal }) =>
       getJson<{ results?: GeoHit[] }>(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(settled)}&count=10&language=id&countryCode=ID`, signal),
     enabled: wanted,
     staleTime: 24 * 3600_000,
-    placeholderData: keepPreviousData,
   })
   const fresh = settled === text.trim()
   const far = useMemo(() => (fresh && wanted ? geoResults(geo.data?.results ?? [], local) : []), [geo.data, local, fresh, wanted])
@@ -115,11 +119,16 @@ export interface SearchState {
 
 export function useSearch(close: () => void): SearchState {
   const [text, setRaw] = useState('')
-  const [active, setActive] = useState(0)
+  const [chosen, setChosen] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
   const { results, searching, failed, offline } = useResults(text)
   const open = useStore((s) => s.searching)
+  const active = Math.max(
+    0,
+    results.findIndex((r) => r.key === chosen),
+  )
+  const setActive = (i: number) => setChosen(results[Math.max(0, Math.min(results.length - 1, i))]?.key ?? '')
 
   useEffect(() => {
     if (!open) setRaw('')
@@ -135,11 +144,11 @@ export function useSearch(close: () => void): SearchState {
     text,
     setText: (next) => {
       setRaw(next)
-      setActive(0)
+      setChosen('')
     },
     input,
     listId,
-    active: Math.min(active, Math.max(0, results.length - 1)),
+    active,
     results,
     searching,
     failed,
@@ -149,13 +158,13 @@ export function useSearch(close: () => void): SearchState {
     onKeyDown: (e) => {
       if (e.key === 'ArrowDown') {
         e.preventDefault()
-        setActive((a) => Math.min(results.length - 1, a + 1))
+        setActive(active + 1)
       } else if (e.key === 'ArrowUp') {
         e.preventDefault()
-        setActive((a) => Math.max(0, a - 1))
+        setActive(active - 1)
       } else if (e.key === 'Enter') {
         e.preventDefault()
-        const picked = results[active] ?? results[0]
+        const picked = results[active]
         if (picked) finish(picked)
       } else if (e.key === 'Escape') {
         e.preventDefault()
@@ -211,6 +220,7 @@ export function SearchResults({ search }: { search: SearchState }) {
     list.current?.children[active]?.scrollIntoView({ block: 'nearest' })
   }, [active])
   const typed = text.trim().length >= 2
+  const flight = flightAsked(text.trim())
 
   if (!typed)
     return (
@@ -240,7 +250,7 @@ export function SearchResults({ search }: { search: SearchState }) {
       </p>
       {results.length === 0 && (
         <p className={styles.empty}>
-          {search.searching ? 'Searching' : search.offline ? 'You are offline. Only saved flights, volcanoes and larger towns can be found.' : search.failed ? 'Place search is not answering. Flights, volcanoes and cities still work.' : FLIGHT_NUMBER.test(text.trim()) ? missingFlight(text.trim().toUpperCase(), flightFeed()) : `Nothing found for “${text.trim()}”. Check the spelling or try a bigger place nearby.`}
+          {search.searching ? 'Searching' : search.offline ? 'You are offline. Only saved flights, volcanoes and larger towns can be found.' : search.failed ? 'Place search is not answering. Flights, volcanoes and cities still work.' : flight ? missingFlight(flight, flightFeed()) : `Nothing found for “${text.trim()}”. Check the spelling or try a bigger place nearby.`}
         </p>
       )}
       <ul ref={list} id={listId} role="listbox" aria-label="Search results" className={styles.list}>

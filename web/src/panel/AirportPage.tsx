@@ -4,6 +4,7 @@ import { airportNote, groundText } from '../layers/airportList'
 import { airlineName, flightNumber } from '../layers/airlines'
 import { durationText, minutesLeft } from '../layers/arrival'
 import { useAircraftVersion } from '../layers/flights'
+import { isLate } from '../layers/late'
 import { useNow } from '../lib/useNow'
 import { useStore } from '../state/store'
 import { ListRow } from '../ui/ListRow'
@@ -27,7 +28,8 @@ export function AirportPage() {
   const filter = useStore((s) => s.airportFilter)
   const select = useStore((s) => s.select)
   const open = useStore((s) => s.open)
-  const feed = useStore((s) => s.status.flights?.state)
+  const status = useStore((s) => s.status.flights)
+  const feed = status?.state !== 'error' && isLate('flights', status, now) ? 'loading' : status?.state
   if (!filter) return null
   const rows = aircraft
     .live(now)

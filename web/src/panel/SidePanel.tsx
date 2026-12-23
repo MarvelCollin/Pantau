@@ -3,7 +3,7 @@ import { MagnifyingGlass, X } from '@phosphor-icons/react'
 import { camera } from '../map/camera'
 import { useStore } from '../state/store'
 import { useTimeline } from '../time/timeline'
-import { Logo } from '../ui/Logo'
+import { Logo, Wordmark } from '../ui/Logo'
 import { SearchInput, SearchResults, useSearch } from './Search'
 import { setOpenArea } from './usePanel'
 import styles from './SidePanel.module.css'
@@ -54,8 +54,8 @@ export function SidePanel({ children }: { children: ReactNode }) {
     >
       <div className={styles.top}>
         <a className={styles.brand} href={import.meta.env.BASE_URL} aria-label="Pantau, start again">
+          <Wordmark height={25} />
           <Logo size={30} />
-          <span>Pantau</span>
         </a>
         <div className={styles.field} role="search">
           <MagnifyingGlass size={18} weight="bold" aria-hidden="true" />

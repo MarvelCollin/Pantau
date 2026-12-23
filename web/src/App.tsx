@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type MouseEvent } from 'react'
 import { DataLayers } from './layers/DataLayers'
 import { keepServerTime } from './lib/clockSync'
 import { SIDE_PANEL, useMedia } from './lib/useMedia'
@@ -12,6 +12,11 @@ import { Telemetry } from './ui/Telemetry'
 import styles from './App.module.css'
 
 const MapView = lazy(() => import('./map/MapView').then((m) => ({ default: m.MapView })))
+
+function skipToMap(event: MouseEvent) {
+  event.preventDefault()
+  document.getElementById('map')?.focus()
+}
 
 export default function App() {
   const side = useMedia(SIDE_PANEL)
@@ -27,7 +32,7 @@ export default function App() {
 
   return (
     <div className={styles.app}>
-      <a className="skip-link" href="#map">
+      <a className="skip-link" href="#map" onClick={skipToMap}>
         Skip to the map
       </a>
       <h1 className="sr-only">Pantau, live map of Indonesia</h1>

@@ -1,4 +1,4 @@
-import { useStore } from '../state/store'
+import { selectionKey, useStore } from '../state/store'
 import { AboutPage } from './AboutPage'
 import { AirportPage } from './AirportPage'
 import { DetailPage } from './DetailPage'
@@ -10,7 +10,7 @@ export function Content() {
   const selection = useStore((s) => s.selection)
   const picks = useStore((s) => s.picks.length)
   const route = useStore((s) => s.route)
-  if (selection) return <DetailPage selection={selection} />
+  if (selection) return <DetailPage key={selectionKey(selection)} selection={selection} />
   if (picks > 0) return <Picks />
   if (route === 'layers') return <LayersPage />
   if (route === 'about') return <AboutPage />

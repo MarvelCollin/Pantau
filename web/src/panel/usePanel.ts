@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { selectionKey, useStore } from '../state/store'
 import { forgetPlace, recallPlace, rememberPlace } from './memory'
 
-const LIST_PAGES = /^(home|picks:|airport)/
+const LIST_PAGES = /^(home|airport)/
 const ROW_WAIT_FRAMES = 20
 
 export function useContentKey(): string {
@@ -26,7 +26,12 @@ export function usePanelFocus(root: RefObject<HTMLElement | null>, key: string) 
     const onClick = (event: MouseEvent) => {
       const row = (event.target as HTMLElement).closest?.<HTMLElement>('button')
       const body = panel.querySelector('#panel')
-      if (row && body?.contains(row) && LIST_PAGES.test(shown.current)) rememberPlace(shown.current, { scroll: body.scrollTop, row: rowName(row) })
+      const page = shown.current
+      if (!row || !body?.contains(row) || !LIST_PAGES.test(page)) return
+      rememberPlace(page, { scroll: body.scrollTop, row: rowName(row) })
+      setTimeout(() => {
+        if (shown.current === page) forgetPlace(page)
+      })
     }
     panel.addEventListener('click', onClick, true)
     return () => panel.removeEventListener('click', onClick, true)
@@ -63,8 +68,9 @@ export function useEscape() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
-      const { selection, picks, route, select, open } = useStore.getState()
-      if (selection || picks.length > 0) select(null)
+      const { selection, picks, route, searching, select, open, setSearching } = useStore.getState()
+      if (searching) setSearching(false, document.documentElement.dataset.shell === 'sheet')
+      else if (selection || picks.length > 0) select(null)
       else if (route !== 'home') open('home')
     }
     window.addEventListener('keydown', onKey)

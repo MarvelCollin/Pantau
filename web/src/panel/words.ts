@@ -1,22 +1,29 @@
 import type { LayerId } from '../layers/registry'
 
 export const layerWords: Record<LayerId, string[]> = {
-  quakes: ['gempa', 'gempa bumi', 'earthquake', 'quake', 'tsunami', 'bmkg'],
-  volcanoes: ['gunung', 'gunung api', 'gunung berapi', 'volcano', 'erupsi', 'letusan', 'meletus', 'eruption', 'magma'],
-  flights: ['pesawat', 'penerbangan', 'plane', 'flight', 'aircraft', 'bandara', 'airport', 'helikopter', 'helicopter', 'terbang', 'fly', 'flying'],
-  ships: ['kapal', 'kapal laut', 'ship', 'boat', 'ferry', 'feri', 'pelni'],
-  satellites: ['satelit', 'satellite'],
-  karhutla: ['karhutla', 'kebakaran', 'kebakaran hutan', 'api', 'titik api', 'fire', 'fires', 'burning', 'wildfire', 'hotspot'],
+  quakes: ['gempa', 'gempa bumi', 'earthquake', 'earthquakes', 'quake', 'quakes', 'tsunami', 'bmkg'],
+  volcanoes: ['gunung', 'gunung api', 'gunung berapi', 'volcano', 'volcanoes', 'volcanos', 'erupsi', 'letusan', 'meletus', 'eruption', 'eruptions', 'magma'],
+  flights: ['pesawat', 'penerbangan', 'plane', 'planes', 'flight', 'flights', 'aircraft', 'bandara', 'airport', 'airports', 'helikopter', 'helicopter', 'helicopters', 'terbang', 'fly', 'flying'],
+  ships: ['kapal', 'kapal laut', 'ship', 'ships', 'boat', 'boats', 'ferry', 'ferries', 'feri', 'pelni'],
+  satellites: ['satelit', 'satellite', 'satellites'],
+  karhutla: ['karhutla', 'kebakaran', 'kebakaran hutan', 'api', 'titik api', 'fire', 'fires', 'burning', 'wildfire', 'wildfires', 'hotspot', 'hotspots'],
   fires: ['nasa', 'firms'],
   smoke: ['asap', 'kabut asap', 'smoke', 'haze'],
-  firecrews: ['manggala agni', 'pemadam', 'fire crew', 'firefighters'],
+  firecrews: ['manggala agni', 'pemadam', 'fire crew', 'fire crews', 'firefighter', 'firefighters'],
   air: ['udara', 'kualitas udara', 'polusi', 'air quality', 'pollution', 'ispu', 'aqi'],
-  weather: ['hujan', 'cuaca', 'rain', 'raining', 'radar', 'weather', 'badai', 'storm'],
-  reports: ['banjir', 'flood', 'flooding', 'flooded', 'laporan', 'report', 'angin', 'petabencana', 'longsor', 'tanah longsor', 'puting beliung', 'angin puting beliung', 'tornado'],
-  cameras: ['kamera', 'cctv', 'camera', 'macet', 'traffic', 'jalan', 'lalu lintas'],
+  weather: ['hujan', 'cuaca', 'rain', 'raining', 'radar', 'weather', 'badai', 'storm', 'storms'],
+  reports: ['banjir', 'flood', 'floods', 'flooding', 'flooded', 'laporan', 'report', 'reports', 'landslide', 'landslides', 'angin', 'petabencana', 'longsor', 'tanah longsor', 'puting beliung', 'angin puting beliung', 'tornado', 'tornadoes'],
+  cameras: ['kamera', 'cctv', 'camera', 'cameras', 'macet', 'traffic', 'jalan', 'lalu lintas'],
 }
 
 export const placeWords: Record<string, string[]> = {
+  'Jakarta Pusat': ['central jakarta', 'jakpus'],
+  'Jakarta Selatan': ['south jakarta', 'jaksel'],
+  'Jakarta Barat': ['west jakarta', 'jakbar'],
+  'Jakarta Timur': ['east jakarta', 'jaktim'],
+  'Jakarta Utara': ['north jakarta', 'jakut'],
+  'Bundaran HI': ['bundaran hotel indonesia', 'hotel indonesia'],
+  'Palangka Raya': ['palangkaraya'],
   Monas: ['monumen nasional', 'national monument'],
   'Taman Mini': ['tmii', 'taman mini indonesia indah'],
   'Gelora Bung Karno': ['gbk', 'senayan'],
@@ -87,6 +94,7 @@ export const regions: [name: string, what: string, lon: number, lat: number, zoo
   ['Mentawai', 'Islands, Sumatera Barat', 99.3, -2, 7.6],
   ['Nias', 'Island, Sumatera Utara', 97.6, 1.1, 8.6],
   ['Lake Toba', 'Danau Toba, Sumatera Utara', 98.85, 2.65, 9.4],
+  ['Bundaran HI', 'Roundabout, Jakarta', 106.823, -6.195, 14],
   ['Monas', 'Monument, Jakarta', 106.8272, -6.1754, 14],
   ['Kota Tua', 'Old town, Jakarta', 106.8133, -6.1352, 14],
   ['Ancol', 'Beach park, Jakarta', 106.8456, -6.1229, 13.5],
@@ -121,4 +129,12 @@ export const regions: [name: string, what: string, lon: number, lat: number, zoo
   ['Sunda Strait', 'Selat Sunda', 105.5, -6.1, 8.6],
   ['Aceh', 'Province', 96.8, 4.3, 7.4],
   ['Riau', 'Province', 101.8, 0.6, 7.2],
+]
+
+export const districts: typeof regions = [
+  ['Jakarta Pusat', 'City, DKI Jakarta', 106.834, -6.186, 12],
+  ['Jakarta Selatan', 'City, DKI Jakarta', 106.81, -6.266, 11.5],
+  ['Jakarta Barat', 'City, DKI Jakarta', 106.758, -6.168, 11.5],
+  ['Jakarta Timur', 'City, DKI Jakarta', 106.9, -6.225, 11.5],
+  ['Jakarta Utara', 'City, DKI Jakarta', 106.87, -6.138, 11.5],
 ]

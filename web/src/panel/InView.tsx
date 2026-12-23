@@ -3,12 +3,16 @@ import { camera } from '../map/camera'
 import { layerInfo } from '../layers/registry'
 import { groupsInView, type ViewGroup } from '../map/inView'
 import { matchingView } from '../layers/views'
+import type { Camera } from '../layers/cameras'
+import type { Envelope } from '../lib/api'
+import { queryClient } from '../lib/query'
 import { mainLayer } from '../now/leads'
 import { useStore } from '../state/store'
 import { More } from '../ui/Detail'
 import { ListRow } from '../ui/ListRow'
 import { LayerMark } from '../ui/Mark'
 import { useOpen } from './memory'
+import { nearFirst } from './nearFirst'
 import styles from './Home.module.css'
 
 const SHORT = 5
@@ -38,19 +42,23 @@ function Group({ group }: { group: ViewGroup }) {
 function Items() {
   const view = useStore((s) => s.view)
   const enabled = useStore((s) => s.enabled)
-  const [groups, setGroups] = useState<ViewGroup[]>([])
+  const [groups, setGroups] = useState<ViewGroup[]>()
 
   useEffect(() => {
     const shown = matchingView(enabled)
     const read = () => {
       const map = camera.canvasMap
-      if (map && document.visibilityState === 'visible') setGroups(groupsInView(map, shown ? mainLayer[shown] : undefined))
+      if (!map || document.visibilityState !== 'visible') return
+      const { lng, lat } = map.getCenter()
+      const cameras = queryClient.getQueryData<Envelope<Camera[]>>(['cameras'])?.items ?? []
+      setGroups(groupsInView(map, shown ? mainLayer[shown] : undefined).map((g) => (g.layer === 'cameras' ? { ...g, items: nearFirst(g.items, cameras, [lng, lat]) } : g)))
     }
     read()
     const timer = setInterval(read, 5000)
     return () => clearInterval(timer)
   }, [view, enabled])
 
+  if (!groups) return null
   if (groups.length === 0) return <p>Nothing is in this part of the map.</p>
   return (
     <>

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { ArrowLeft, X } from '@phosphor-icons/react'
 import { useStore } from '../state/store'
 import { Logo } from '../ui/Logo'
+import { UnreadNews } from './Stories'
 import { SearchInput, SearchResults, useSearch, warmSearch } from './Search'
 import styles from './PhoneSearch.module.css'
 
@@ -56,7 +57,14 @@ export function PhoneSearch() {
             </button>
           )}
         </div>
-        <div className={`scroll ${styles.results}`}>{searching && <SearchResults search={search} />}</div>
+        <div className={`scroll ${styles.results}`}>
+          {searching && (
+            <>
+              <UnreadNews />
+              <SearchResults search={search} />
+            </>
+          )}
+        </div>
       </div>
     </>
   )

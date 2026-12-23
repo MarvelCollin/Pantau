@@ -4,7 +4,8 @@ import { refreshLayer } from '../layers/refresh'
 import { layerInfo, layers } from '../layers/registry'
 import { matchingView } from '../layers/views'
 import { formatAgo, plural } from '../lib/format'
-import { prefersReducedMotion } from '../lib/motion'
+import { plainPlace } from '../lib/place'
+import { useNow } from '../lib/useNow'
 import { useOnline } from '../lib/useOnline'
 import { leadFor, viewTitles } from '../now/leads'
 import { storiesFor, type Story } from '../now/stories'
@@ -55,7 +56,7 @@ function FirstStory({ news, first }: { news: News; first: Story | undefined }) {
   if (!latest) return <p className={styles.calm}>No warnings right now.</p>
   return (
     <StoryRow
-      story={{ key: 'calm', layer: 'quakes', id: latest.id, weight: 0, title: 'No warnings right now', sub: `Last quake ${formatAgo(latest.time)}, ${latest.place}`, figure: latest.mag.toFixed(1), tone: 'var(--muted)' }}
+      story={{ key: 'calm', layer: 'quakes', id: latest.id, weight: 0, title: 'No warnings right now', sub: `Last quake ${formatAgo(latest.time)}, ${plainPlace(latest.place)}`, figure: latest.mag.toFixed(1), tone: 'var(--muted)' }}
     />
   )
 }
@@ -67,11 +68,12 @@ export function Home() {
   const status = useStore((s) => s.status)
   const view = matchingView(enabled)
   const online = useOnline()
+  const now = useNow(10_000)
   const list = useRef<HTMLUListElement>(null)
   const [all, setAll] = useOpen(`stories:${view}`)
   const [, setListed] = useOpen('view')
   const ordered = view && view !== 'overview' ? storiesFor(news.stories, enabled) : news.stories
-  const lead = view && (view === 'fire' || ordered.length === 0) ? leadFor(view, status, online) : undefined
+  const lead = view && (view === 'fire' || ordered.length === 0) ? leadFor(view, status, online, now) : undefined
   const other = news.stories.filter((s) => !ordered.includes(s))
   const own = lead ? ordered : ordered.slice(1)
   const rest = [...own, ...other]
@@ -82,7 +84,6 @@ export function Home() {
   const listInView = () => {
     setListed(true)
     useStore.getState().setDetent('full')
-    requestAnimationFrame(() => document.getElementById('in-view')?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }))
   }
 
   const toggleAll = () => {
@@ -110,6 +111,7 @@ export function Home() {
           )}
         </section>
       </div>
+      {lead?.lists && <InView />}
       {shown.length > 0 && (
         <ul ref={list} className={styles.stories} aria-label="More news">
           {shown.map((s) => (
@@ -143,7 +145,7 @@ export function Home() {
           <CaretRight size={16} weight="bold" aria-hidden="true" />
         </button>
       </section>
-      <InView />
+      {!lead?.lists && <InView />}
       <div className={styles.block}>
         <p className={styles.calm}>Pick any empty spot on the map to see the weather there.</p>
         <button type="button" className={styles.link} onClick={() => open('about')}>
