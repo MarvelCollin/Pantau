@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AircraftBook, movesAlong, planeShape, stillText, type Flight } from './aircraft.ts'
+import { AircraftBook, cityName, movesAlong, planeShape, stillText, type Flight } from './aircraft.ts'
 
 const flight = (over: Partial<Flight> = {}): Flight => ({ hex: '8a0001', lat: -6, lon: 107, altFt: 30000, ground: false, military: false, seen: 0, speedKt: 450, track: 90, ...over })
 
@@ -57,4 +57,10 @@ test('zero knots is a real speed, a missing speed says nothing', () => {
   assert.equal(stillText({ ground: true, speedKt: 0, type: 'B738' }), 'Standing on the ground')
   assert.equal(stillText({ ground: false, speedKt: undefined, type: 'B06' }), undefined)
   assert.equal(stillText({ ground: false, speedKt: 90, type: 'B06' }), undefined)
+})
+
+test('city names drop the island that follows them', () => {
+  assert.equal(cityName('Denpasar-Bali Island'), 'Denpasar')
+  assert.equal(cityName('Ujung Pandang-Celebes Island'), 'Makassar')
+  assert.equal(cityName('Jakarta'), 'Jakarta')
 })

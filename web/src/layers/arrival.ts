@@ -15,7 +15,7 @@ export interface FlightState {
   vertFpm?: number
 }
 
-export type Phase = 'ground' | 'climbing' | 'cruising' | 'descending'
+export type Phase = 'ground' | 'climbing' | 'cruising' | 'descending' | 'flying'
 
 const CRUISE_KT: Record<string, number> = { heavy: 480, jet: 445, prop: 270, light: 140, heli: 130, dot: 420 }
 const APPROACH_MIN = 10
@@ -36,7 +36,8 @@ export function phaseOf(state: FlightState, leg?: Leg): Phase {
   const high = alt >= HIGH_FT && !!leg
   if (climb > 400 && !(high && distanceKm(state.at, leg.from) > CLIMB_KM)) return 'climbing'
   if (climb < -400 && !(high && distanceKm(state.at, leg.to) > DESCENT_KM)) return 'descending'
-  if (alt >= 15_000 || !leg) return 'cruising'
+  if (!leg) return typeof state.vertFpm === 'number' ? 'cruising' : 'flying'
+  if (alt >= 15_000) return 'cruising'
   const total = distanceKm(leg.from, leg.to)
   if (alt > total * 45) return 'cruising'
   return distanceKm(state.at, leg.from) < distanceKm(state.at, leg.to) ? 'climbing' : 'descending'

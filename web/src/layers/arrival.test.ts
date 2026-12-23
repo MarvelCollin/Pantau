@@ -78,3 +78,8 @@ test('a level plane in a head wind arrives at its own speed', () => {
   assert.ok(at(380, 34_000) - at(445, 34_000) >= 25)
   assert.equal(at(300, 18_000), at(445, 18_000))
 })
+
+test('a plane without a known climb rate and route is only in the air', () => {
+  assert.equal(phaseOf({ at: [107, -6.4], altFt: 14375, ground: false }), 'flying')
+  assert.equal(phaseOf({ at: [107, -6.4], altFt: 14375, ground: false, vertFpm: 0 }), 'cruising')
+})

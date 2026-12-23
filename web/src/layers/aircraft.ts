@@ -119,6 +119,11 @@ export function movesAlong({ ground, speedKt, track }: Pick<Flight, 'ground' | '
   return typeof track === 'number' && (speedKt ?? 0) > (ground ? ROLLING_KT : 0)
 }
 
+export function cityName(raw: string): string {
+  const city = raw.replace(/-[^-]*Islands?$/i, '').trim()
+  return city === 'Ujung Pandang' ? 'Makassar' : city
+}
+
 export function stillText(flight: Pick<Flight, 'ground' | 'speedKt' | 'type' | 'category'>): string | undefined {
   if (flight.speedKt === undefined || flight.speedKt > ROLLING_KT) return undefined
   if (flight.ground) return 'Standing on the ground'

@@ -23,7 +23,7 @@ import { serverClock } from '../motion/clock'
 import { Tracker, frameInterval, metresPerPixel, type Fix, type Pose } from '../motion/tracker'
 import { useLayerOn, useSelectedId, useStore } from '../state/store'
 import { Actions, ActionButton, DetailHeader, ExternalLink, Facts, Gone, More, NewTabNote, Notice, Photo, Section, Stats } from '../ui/Detail'
-import { aircraft, movesAlong, planeShape, planeTone, routeLabel, servesAirport, stillText, type Aircraft, type Flight, type RouteAirport } from './aircraft'
+import { aircraft, cityName, movesAlong, planeShape, planeTone, routeLabel, servesAirport, stillText, type Aircraft, type Flight, type RouteAirport } from './aircraft'
 import { airlineName, flightNumber } from './airlines'
 import { typeLabel } from './aircraftTypes'
 import { arrivalZone, durationText, minutesLeft, phaseOf, progressOf, smoothArrival, type FlightState, type Leg, type Phase } from './arrival'
@@ -179,7 +179,7 @@ function useKnownRoute(callsign?: string) {
 }
 
 function toRouteAirport(a: Airport): RouteAirport {
-  return { code: a.icao_code, iata: a.iata_code, name: a.name, city: a.municipality ?? a.name, country: a.country_name ?? '', lat: a.latitude, lon: a.longitude }
+  return { code: a.icao_code, iata: a.iata_code, name: a.name, city: cityName(a.municipality ?? a.name), country: a.country_name ?? '', lat: a.latitude, lon: a.longitude }
 }
 
 interface Trip {
@@ -256,14 +256,14 @@ function FlightsLayer() {
     const add = () => {
       if (!map.getLayer(layer.id)) map.addLayer(layer, map.getLayer('flights-ring') ? 'flights-ring' : undefined)
     }
-    const restore = () => map.once('idle', add)
+    const restore = () => map.once('style.load', add)
     add()
     map.on('webglcontextrestored', restore)
     models.current = layer
     return () => {
       models.current = null
       map.off('webglcontextrestored', restore)
-      map.off('idle', add)
+      map.off('style.load', add)
       layer.leave()
       setTimeout(() => {
         if (map.style && map.getLayer(layer.id)) map.removeLayer(layer.id)
@@ -476,6 +476,7 @@ const phaseText: Record<Phase, (trip?: Trip) => string> = {
   climbing: (t) => (t ? `Climbing out of ${t.from.city}` : 'Climbing'),
   cruising: (t) => (t ? `On the way to ${t.to.city}` : 'Cruising'),
   descending: (t) => (t ? `Descending into ${t.to.city}` : 'Descending'),
+  flying: () => 'In the air',
 }
 
 function nowText(f: Flight, trip?: Trip): string {
@@ -631,7 +632,7 @@ function FlightDetail({ id }: { id: string }) {
         items={[
           { label: 'Altitude', value: f.ground ? 'Ground' : f.altFt !== null ? formatNumber(f.altFt) : 'Unknown', unit: f.ground || f.altFt === null ? undefined : 'ft', sub: f.altFt && !f.ground ? `${formatNumber(Math.round(f.altFt * FOOT_M))} m` : undefined },
           { label: 'Speed', value: km !== undefined ? formatNumber(km) : 'Unknown', unit: km !== undefined ? 'km/h' : undefined, sub: f.speedKt !== undefined ? `${f.speedKt} kt` : undefined },
-          { label: 'Climb', value: climb ? `${climb > 0 ? '+' : '−'}${formatNumber(Math.abs(climb))}` : f.ground ? 'None' : 'Level', unit: climb ? 'ft/min' : undefined },
+          { label: 'Climb', value: climb ? `${climb > 0 ? '+' : '−'}${formatNumber(Math.abs(climb))}` : f.ground ? 'None' : typeof f.vertFpm === 'number' ? 'Level' : 'Unknown', unit: climb ? 'ft/min' : undefined },
         ]}
       />
       {pic && <Photo src={pic.src} width={pic.width} height={pic.height} alt={`Photo of ${f.reg ?? 'this aircraft'}`} credit={<a href={pic.link} target="_blank" rel="noreferrer noopener">{pic.photographer}, Planespotters<NewTabNote /></a>} />}
