@@ -59,7 +59,7 @@ export function SidePanel({ children }: { children: ReactNode }) {
         </a>
         <div className={styles.field} role="search">
           <MagnifyingGlass size={18} weight="bold" aria-hidden="true" />
-          <SearchInput search={search} placeholder="Search places, flights" onUse={() => setSearching(true)} />
+          <SearchInput search={search} placeholder="Place or flight" onUse={() => setSearching(true)} />
           {searching ? (
             <button type="button" onClick={close} aria-label="Close search">
               <X size={18} weight="bold" aria-hidden="true" />

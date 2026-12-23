@@ -178,7 +178,7 @@ export function Photo({ src, alt, width, height, credit, from }: { src: string; 
   return (
     <figure ref={figure} className={styles.photo} data-state={state === 'slow' ? 'loading' : state}>
       {state === 'slow' && <p className={styles.slow}>The photo is still loading{from ? ` from ${from}` : ''}</p>}
-      <img className={state === 'ready' ? undefined : 'skeleton'} src={src} alt={alt} width={width} height={height} loading="lazy" onLoad={() => setState('ready')} onError={() => setState('failed')} />
+      <img className={state === 'loading' ? 'skeleton' : undefined} src={src} alt={alt} width={width} height={height} loading="lazy" onLoad={() => setState('ready')} onError={() => setState('failed')} />
       {credit && <figcaption>{credit}</figcaption>}
     </figure>
   )

@@ -8,6 +8,7 @@
   font-size: 1rem;
   font-weight: 550;
   outline: none;
+  text-overflow: ellipsis;
 }
 
 .input::placeholder {

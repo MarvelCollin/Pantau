@@ -308,13 +308,15 @@
 
 .slow {
   position: absolute;
-  inset: 0;
+  top: var(--s2);
+  left: var(--s2);
   z-index: 1;
-  display: grid;
-  place-items: center;
-  height: fit-content;
-  padding: var(--s4);
-  color: var(--muted);
+  max-width: calc(100% - 2 * var(--s2));
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  background: var(--panel);
+  color: var(--ink);
   font-size: var(--text-sm);
 }
 

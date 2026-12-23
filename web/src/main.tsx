@@ -6,11 +6,14 @@ import './styles/tokens.css'
 import './styles/base.css'
 import { queryClient, persistOptions } from './lib/query'
 import App from './App'
+import { Guard, PageMissing } from './map/MapGuard'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
-      <App />
+      <Guard instead={<PageMissing />}>
+        <App />
+      </Guard>
     </PersistQueryClientProvider>
   </StrictMode>,
 )
