@@ -1,4 +1,8 @@
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
 import { sleep } from './time.js'
+
+const FAR_CONNECT_MS = 2000
+setDefaultAutoSelectFamilyAttemptTimeout(FAR_CONNECT_MS)
 
 const USER_AGENT = 'pantau/1.0 (+https://github.com/MarvelCollin/Pantau)'
 
