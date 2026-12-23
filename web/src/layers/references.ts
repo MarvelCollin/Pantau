@@ -57,6 +57,7 @@ export const references: Record<LayerId | 'point' | 'basemap', Reference[]> = {
     { name: 'OpenFreeMap', what: 'Vector map tiles, OpenMapTiles schema', url: 'https://openfreemap.org' },
     { name: 'Terrain Tiles by Mapzen and AWS', what: 'Heights for the painted relief, from SRTM, GMTED, ETOPO1 and others', url: 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md' },
     { name: 'Mapterhorn', what: 'Mountain shading and 3D terrain', url: 'https://mapterhorn.com/attribution' },
+    { name: 'Noto Sans', what: 'Letters on the map, SIL Open Font License', url: 'https://fonts.google.com/noto' },
     { name: 'MapLibre GL JS', what: 'Map engine', url: 'https://maplibre.org' },
     { name: 'Archivo by Omnibus-Type', what: 'Typeface', url: 'https://fonts.google.com/specimen/Archivo' },
   ],

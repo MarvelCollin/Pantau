@@ -42,7 +42,7 @@
       ]
     },
     {
-      "source": "/pantau/relief/(.*)",
+      "source": "/pantau/(relief|fonts)/(.*)",
       "headers": [
         {
           "key": "Cache-Control",

@@ -12,6 +12,7 @@ import { applyBasemap, buildStyle } from './basemap'
 import { INDONESIA, MAX_ZOOM, MIN_ZOOM, camera } from './camera'
 import { MapContext, interactiveLayers } from './context'
 import { settle } from './focus'
+import { heldFont } from './fonts'
 import { registerIcons } from './icons'
 import { emptyCollection } from './useMapLayer'
 import { useRimLift } from './useRimLift'
@@ -36,6 +37,8 @@ const MAX_PICKS = 8
 const VIEW_EVERY_MS = 1000
 const DOUBLE_TAP_MS = 260
 const MAX_LOST = 200
+const INTRO_WAIT_MS = 4000
+const HOME = new URL(import.meta.env.BASE_URL, location.href).href
 
 interface TileAt {
   x: number
@@ -131,6 +134,7 @@ export function MapView({ children }: { children: ReactNode }) {
       attributionControl: false,
       fadeDuration: 0,
       pixelRatio: Math.min(devicePixelRatio, 2),
+      transformRequest: (url, type) => ({ url: (type === 'Glyphs' && heldFont(url, HOME)) || url }),
     })
     instance.touchZoomRotate.disableRotation()
     camera.attach(instance)
@@ -169,6 +173,7 @@ export function MapView({ children }: { children: ReactNode }) {
     }
 
     let terrainOff = false
+    let styled = false
     let raisedAt = 0
     const raise = (exaggeration: number) => {
       if (!instance.getTerrain()) raisedAt = performance.now()
@@ -178,6 +183,7 @@ export function MapView({ children }: { children: ReactNode }) {
     }
     camera.heightsReady = () => terrainOff || (!!camera.stand && !!instance.queryTerrainElevation(camera.stand) && instance.isSourceLoaded('terrain-dem'))
     const updateTerrain = () => {
+      if (!styled) return
       const wanted = !terrainOff && instance.getPitch() > TERRAIN_PITCH && instance.getZoom() >= TERRAIN_ZOOM
       const has = !!instance.getTerrain()
       const lift = useStore.getState().orbiting ? ORBIT_LIFT : (instance.getTerrain()?.exaggeration ?? TERRAIN_LIFT)
@@ -201,13 +207,20 @@ export function MapView({ children }: { children: ReactNode }) {
       }
     }
 
-    instance.once('load', () => {
+    let introTimer = 0
+    const intro = () => {
+      clearTimeout(introTimer)
+      instance.off('load', intro)
+      if (!from && !camera.touched && !useStore.getState().selection) camera.fit(INDONESIA, 1500)
+    }
+    instance.once('style.load', () => {
       registerIcons(instance)
       instance.addSource('selection', { type: 'geojson', data: emptyCollection })
       publish()
       setMap(instance)
       if (from && from.pitch > 12) useStore.setState({ tilted: true, bearing: from.bearing })
-      if (!from && !useStore.getState().selection) camera.fit(INDONESIA, 1500)
+      instance.on('load', intro)
+      introTimer = window.setTimeout(intro, INTRO_WAIT_MS)
     })
     instance.on('moveend', () => {
       publishSoon()
@@ -224,6 +237,13 @@ export function MapView({ children }: { children: ReactNode }) {
       if (useStore.getState().tilted !== on) useStore.setState({ tilted: on })
     })
     instance.on('render', watchFrames)
+    instance.on('webglcontextlost', () => {
+      styled = false
+    })
+    instance.on('style.load', () => {
+      styled = true
+      updateTerrain()
+    })
 
     const lostTiles = new Map<string, TileAt[]>()
     instance.on('error', (e: object) => {
@@ -257,6 +277,7 @@ export function MapView({ children }: { children: ReactNode }) {
     instance.on('zoomstart', () => clearTimeout(emptyTap))
 
     return () => {
+      clearTimeout(introTimer)
       clearTimeout(publishTimer)
       clearTimeout(addressTimer)
       clearTimeout(emptyTap)
