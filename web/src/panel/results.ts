@@ -39,6 +39,8 @@ export interface Result {
 
 const LIMIT = 12
 const PER_KIND = 5
+const MOST_WORDS = 8
+export const LONGEST_SEARCH = 80
 
 function cached<T>(key: string): T[] {
   const data = queryClient.getQueryData<Envelope<T[]>>([key])
@@ -91,8 +93,9 @@ function topicIn(words: string[]): Result[] {
     for (const [topic, where] of [halves, [...halves].reverse()]) {
       const layer = topicOf(topic)
       const name = layer && topicNames[layer]
+      if (!name) continue
       const place = placeResults(where).sort((a, b) => b.score - a.score)[0]
-      if (!layer || !name || !place || place.score < 80 || place.target.kind !== 'place') continue
+      if (!place || place.score < 80 || place.target.kind !== 'place') continue
       const { lat, lon, zoom } = place.target
       const target: Target = layer === 'weather' ? place.target : { kind: 'layerAt', layer, lat, lon, zoom: Math.min(zoom, 9) }
       return [{ key: `topic-${layer}-${place.key}`, layer, label: `${name} in ${place.label}`, hint: place.hint, score: 97, target }]
@@ -279,7 +282,7 @@ function top(list: Result[], count = PER_KIND): Result[] {
 }
 
 export function localResults(text: string): Result[] {
-  const q = text.trim()
+  const q = text.trim().slice(0, LONGEST_SEARCH).split(/\s+/).slice(0, MOST_WORDS).join(' ')
   if (fold(q).length < 2) return []
   const found = [layerResults, routeResults, namedResults, topicResults, placeResults, volcanoResults, flightResults, quakeResults, reportResults, cameraResults, shipResults, satelliteResults]
     .flatMap((find) => top(find(q)))

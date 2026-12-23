@@ -9,7 +9,7 @@ import { queryClient } from '../lib/query'
 import { INDONESIA, camera, type LonLat } from '../map/camera'
 import { useStore } from '../state/store'
 import { LayerMark, Mark } from '../ui/Mark'
-import { flightFeed, geoResults, localResults, missingFlight, viewLayers, type GeoHit, type Result } from './results'
+import { LONGEST_SEARCH, flightFeed, geoResults, localResults, missingFlight, viewLayers, type GeoHit, type Result } from './results'
 import { spokenFlight } from './understand'
 import styles from './Search.module.css'
 
@@ -186,6 +186,7 @@ export function SearchInput({ search, placeholder, onUse }: { search: SearchStat
       ref={search.input}
       className={styles.input}
       type="text"
+      maxLength={LONGEST_SEARCH}
       name="pantau-search"
       role="combobox"
       aria-label="Search a place, flight, volcano, road camera or word such as gempa"

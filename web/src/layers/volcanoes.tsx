@@ -193,6 +193,7 @@ function VolcanoDetail({ id }: { id: string }) {
         <ActionButton
           primary
           onClick={() => {
+            if (useStore.getState().orbiting) return
             useStore.setState({ tilted: true, detent: 'peek', orbiting: v.name, mountainReady: false })
             camera.orbit([v.lon, v.lat], 12.6, { onTilt: () => useStore.setState({ mountainReady: true }), onEnd: () => useStore.setState({ orbiting: null }) })
           }}
