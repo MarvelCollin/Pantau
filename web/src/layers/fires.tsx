@@ -16,7 +16,7 @@ import { DetailHeader, ExternalLink, Facts, Gone, Lead, Section, StaleNote } fro
 import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
 
-export type Fire = [lat: number, lon: number, frp: number, confidence: 'l' | 'n' | 'h', time: number, night: 0 | 1, ...rest: unknown[]]
+export type Fire = [lat: number, lon: number, frp: number, confidence: 'l' | 'n' | 'h', time: number, night: 0 | 1, satellite: string, industry?: string]
 
 const confidence = { l: 'Low', n: 'Normal', h: 'High' }
 
@@ -41,7 +41,7 @@ function FiresLayer() {
         features: items.map((f) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [f[1], f[0]] },
-          properties: { id: fireId(f), frp: f[2], title: `Heat spot, ${f[2]} MW, ${confidence[f[3]].toLowerCase()} confidence` },
+          properties: { id: fireId(f), frp: f[2], title: `${f[7] ? `Industrial heat, ${f[7]}` : 'Heat spot'}, ${f[2]} MW, ${confidence[f[3]].toLowerCase()} confidence` },
         })),
       },
     [items],
@@ -83,14 +83,15 @@ function FireDetail({ id }: { id: string }) {
   const town = nearestTown(here)
   const p = place.data
   const volcano = volcanoes.data?.items.map((v) => ({ v, km: distanceKm([v.lon, v.lat], here) })).filter(({ km }) => km <= CRATER_KM).sort((a, b) => a.km - b.km)[0]?.v
+  const plant = volcano ? undefined : f[7]
   const spot = p ? plainPlace(p.locality || p.city || p.principalSubdivision) : undefined
   const area = p ? [plainPlace(p.principalSubdivision), p.countryName].filter(Boolean).join(', ') : `${Math.round(town.km)} km from ${town.name}`
 
   return (
     <>
-      <DetailHeader layer="fires" kind={volcano ? 'Volcano heat' : undefined} title={volcano ? `Heat on ${volcano.name}` : spot ? `Heat spot near ${spot}` : 'Heat spot'} subtitle={`${formatAgo(time)}, ${dateAt(time, zoneAt(f[1], f[0]))}`} />
+      <DetailHeader layer="fires" kind={volcano ? 'Volcano heat' : plant ? 'Industrial heat' : undefined} title={volcano ? `Heat on ${volcano.name}` : plant ? `Heat at ${plant}` : spot ? `Heat spot near ${spot}` : 'Heat spot'} subtitle={`${formatAgo(time)}, ${dateAt(time, zoneAt(f[1], f[0]))}`} />
       <StaleNote layer="fires" />
-      <Lead value={formatNumber(f[2])} unit="MW" label={volcano ? 'Heat given off, most likely by lava or the crater and not by a forest fire' : 'Heat given off, a rough measure of how strong the fire is'} />
+      <Lead value={formatNumber(f[2])} unit="MW" label={volcano ? 'Heat given off, most likely by lava or the crater and not by a forest fire' : plant ? 'Heat given off, most likely by furnaces and not by a forest fire' : 'Heat given off, a rough measure of how strong the fire is'} />
       <Facts
         rows={[
           ['Area', area],

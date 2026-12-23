@@ -33,7 +33,7 @@ export function toVolcanoes(markers: MagmaMarker[]): Volcano[] {
       code: m.ga_code,
       name: m.ga_nama_gapi,
       regency: m.ga_kab_gapi,
-      province: m.ga_prov_gapi,
+      province: m.ga_prov_gapi.replace(/ dan /g, ' and '),
       elevationM: m.ga_elev_gapi,
       lat: m.ga_lat_gapi,
       lon: m.ga_lon_gapi,

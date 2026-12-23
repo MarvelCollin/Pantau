@@ -1,9 +1,10 @@
 import { Loaded } from '../lib/cache.js'
 import { fetchText, round, UpstreamError } from '../lib/http.js'
+import { industryAt } from './industry.js'
 
 export type FireSatellite = 'n' | 'n21'
 
-export type Fire = [lat: number, lon: number, frp: number, confidence: 'l' | 'n' | 'h', time: number, night: 0 | 1, satellite: FireSatellite]
+export type Fire = [lat: number, lon: number, frp: number, confidence: 'l' | 'n' | 'h', time: number, night: 0 | 1, satellite: FireSatellite, industry?: string]
 
 interface FireFeed {
   name: string
@@ -45,8 +46,9 @@ export function parseFires(csv: string, satellite: FireSatellite, now: number): 
     const lat = Number(row[iLat])
     const lon = Number(row[iLon])
     if (!(lat >= BOX.south && lat <= BOX.north && lon >= BOX.west && lon <= BOX.east)) continue
+    const industry = industryAt(lat, lon)
     const conf = row[iConf].charAt(0).toLowerCase()
-    out.push([
+    const fire: Fire = [
       round(lat, 3),
       round(lon, 3),
       round(Number(row[iFrp]) || 0, 1),
@@ -54,7 +56,9 @@ export function parseFires(csv: string, satellite: FireSatellite, now: number): 
       time / 1000,
       row[iDn]?.trim() === 'N' ? 1 : 0,
       satellite,
-    ])
+    ]
+    if (industry) fire.push(industry)
+    out.push(fire)
   }
   if (current === 0) throw new UpstreamError('NASA FIRMS', 502)
   return out

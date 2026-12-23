@@ -23,6 +23,11 @@ test('fires are kept for 24 hours counted from now', () => {
   assert.deepEqual(parseFires(csv, 'n', now), [[-4.038, 104.334, 4.3, 'n', Date.parse('2026-12-22T06:44:00Z') / 1000, 0, 'n']])
 })
 
+test('heat at a smelter names the plant', () => {
+  const csv = `${HEADER}\n-2.83,122.17,333.3,0.4,0.37,2026-12-22,0644,N20,nominal,2.0NRT,292.43,4.3,D\n`
+  assert.equal(parseFires(csv, 'n', now)[0][7], 'Morowali industrial park')
+})
+
 test('a file with only a header, or only old rows, is an error', () => {
   assert.throws(() => parseFires(`${HEADER}\n`, 'n', now))
   assert.throws(() => parseFires(`${HEADER}\n-4,104,333,0.4,0.37,2026-11-12,0644,N,nominal,2.0NRT,292,4.3,D\n`, 'n', now))
@@ -44,9 +49,10 @@ test('too few volcanoes, a wrong level or a place outside Indonesia is invalid',
 })
 
 test('markers and session are read from the MAGMA page, and a page without them gives nothing', () => {
-  const marker = { ga_code: 'AWU', ga_nama_gapi: 'Awu', ga_kab_gapi: 'a', ga_prov_gapi: 'b', ga_elev_gapi: 1, ga_lon_gapi: 125, ga_lat_gapi: 3, ga_status: 3, has_vona: false, erupt_icon: false }
+  const marker = { ga_code: 'AWU', ga_nama_gapi: 'Awu', ga_kab_gapi: 'a', ga_prov_gapi: 'b dan c', ga_elev_gapi: 1, ga_lon_gapi: 125, ga_lat_gapi: 3, ga_status: 3, has_vona: false, erupt_icon: false }
   const html = `<meta name="csrf-token" content="tok"><script>var markersGunungApi = ${JSON.stringify([marker])}; url: 'https://magma.esdm.go.id/v1/json/var?signature=ab12'</script>`
   assert.equal(toVolcanoes(parseMagmaMarkers(html) ?? [])[0].level, 3)
+  assert.equal(toVolcanoes(parseMagmaMarkers(html) ?? [])[0].province, 'b and c')
   assert.deepEqual(parseMagmaSession(html, 'c=1'), { cookie: 'c=1', token: 'tok', url: 'https://magma.esdm.go.id/v1/json/var?signature=ab12' })
   assert.equal(parseMagmaMarkers('<html></html>'), undefined)
   assert.equal(parseMagmaSession('<html></html>', 'c=1'), undefined)
