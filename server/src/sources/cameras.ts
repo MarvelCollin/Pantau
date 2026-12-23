@@ -3,6 +3,7 @@ import { cached, Loaded } from '../lib/cache.js'
 import { UnknownItemError, fetchJson, fetchText, round, UpstreamError } from '../lib/http.js'
 import { Lru } from '../lib/lru.js'
 import { createLimiter } from '../lib/queue.js'
+import { cameraName } from './cameraName.js'
 
 export interface Camera {
   id: string
@@ -215,7 +216,8 @@ export async function loadCameras(): Promise<Loaded<Camera[]>> {
         )
       : [],
   ])
-  return new Loaded([...bmList, ...jgList, ...(sg.status === 'fulfilled' ? sg.value : [])], { missing, retryInSec: missing.length > 0 ? 60 : undefined })
+  const named = [...bmList, ...jgList].map((c) => ({ ...c, name: cameraName(c.name) }))
+  return new Loaded([...named, ...(sg.status === 'fulfilled' ? sg.value : [])], { missing, retryInSec: missing.length > 0 ? 60 : undefined })
 }
 
 export async function resolveStream(id: string): Promise<Stream> {
