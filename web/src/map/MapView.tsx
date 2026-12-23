@@ -339,14 +339,12 @@ export function MapView({ children }: { children: ReactNode }) {
   useRimLift(map)
   const covered = useCovered()
 
-  const firstTilt = useRef(true)
+  const knownTilt = useRef(tilted)
   useEffect(() => {
     if (!map) return
-    if (firstTilt.current) {
-      firstTilt.current = false
-      return
-    }
-    if (map.getPitch() > 12 !== tilted) camera.tilt(tilted)
+    if (knownTilt.current === tilted) return
+    knownTilt.current = tilted
+    if (useStore.getState().orbiting === null && map.getPitch() > 12 !== tilted) camera.tilt(tilted)
   }, [map, tilted])
 
   const spot = useStore((s) => (s.picks.length > 0 ? s.spot : null))

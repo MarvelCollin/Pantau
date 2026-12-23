@@ -340,6 +340,7 @@ class CameraController {
   get view(): View | undefined {
     const map = this.map
     if (!map) return undefined
+    if (this.unused && this.frame) return this.frame.view
     const { center, zoom } = this.pending()
     const { lng, lat } = map.getCenter()
     return [...(center ?? ([lng, lat] satisfies LonLat)), zoom ?? map.getZoom()]
