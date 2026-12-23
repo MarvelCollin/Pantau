@@ -2,7 +2,7 @@ import { references, type Reference } from '../layers/references'
 import { layers } from '../layers/registry'
 import { useStore } from '../state/store'
 import type { ThemeChoice } from '../theme'
-import { ExternalLink } from '../ui/Detail'
+import { ExternalLink, NewTabNote } from '../ui/Detail'
 import { LayerMark } from '../ui/Mark'
 import { PanelHead } from './PanelHead'
 import styles from './Panel.module.css'
@@ -20,7 +20,7 @@ function Refs({ refs }: { refs: Reference[] }) {
         <li key={r.name}>
           <a href={r.url} target="_blank" rel="noreferrer noopener">
             {r.name}
-            <span className="sr-only">, opens in a new tab</span>
+            <NewTabNote />
           </a>
           <span>{r.what}</span>
         </li>

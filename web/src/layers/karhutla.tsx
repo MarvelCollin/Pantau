@@ -50,6 +50,10 @@ export function useKarhutla(enabled = true) {
   return useEnvelope<Karhutla>({ key: 'karhutla', path: '/api/karhutla', enabled, staleMs: 15 * 60_000, pollMs: 15 * 60_000 })
 }
 
+function confOf(h: KarhutlaHotspot) {
+  return isFire(h) ? h[2] : 'v'
+}
+
 function placeLabel(place: Place | undefined) {
   return place?.find(Boolean) ?? 'Indonesia'
 }
@@ -72,7 +76,7 @@ function KarhutlaLayer() {
             geometry: { type: 'Point', coordinates: [h[1], h[0]] },
             properties: {
               id: hotspotKey(h),
-              conf: isFire(h) ? h[2] : 'v',
+              conf: confOf(h),
               rank: !isFire(h) ? -1 : h[2] === 'h' ? 2 : h[2] === 'm' ? 1 : 0,
               title: volcano
                 ? `Volcano heat on ${volcano.name}`
@@ -141,13 +145,16 @@ function KarhutlaDetail({ id }: { id: string }) {
   const industry = industryOf(h)
   const partial = missingText('karhutla', data?.missing)
   const km = volcano ? distanceKm(here, [volcano.lon, volcano.lat]) : 0
+  const title = volcano ? `Heat on ${volcano.name}` : industry ? `Heat at ${industry}` : placeLabel(place)
+  const unlessTitle = (part?: string) => (part === title ? undefined : part)
 
   return (
     <>
       <DetailHeader
         layer="karhutla"
+        traits={{ conf: confOf(h) }}
         kind={volcano ? 'Volcano heat' : industry ? 'Industrial heat' : undefined}
-        title={volcano ? `Heat on ${volcano.name}` : industry ? `Heat at ${industry}` : placeLabel(place)}
+        title={title}
         subtitle={`${formatAgo(time)}, ${dateAt(time, zoneAt(h[1], h[0]))}`}
       />
       <StaleNote layer="karhutla" />
@@ -167,10 +174,10 @@ function KarhutlaDetail({ id }: { id: string }) {
       <Facts
         rows={[
           ['Confidence', `${confidenceNames[h[2]]}${!isFire(h) ? '' : h[2] === 'h' ? ', very likely a real fire' : h[2] === 'l' ? ', may be a hot roof or sun glare' : ''}`],
-          ['Village', place?.[0]],
-          ['District', place?.[1]],
-          ['Regency', place?.[2]],
-          ['Province', place?.[3]],
+          ['Village', unlessTitle(place?.[0])],
+          ['District', unlessTitle(place?.[1])],
+          ['Regency', unlessTitle(place?.[2])],
+          ['Province', unlessTitle(place?.[3])],
           ['Seen by', `${satelliteNames[h[3]] ?? 'Satellite'}${h[6] > 1 ? `, ${plural(h[6], 'time')}` : ''}`],
           ['Location', <span className="num">{formatCoord(h[0], h[1])}</span>],
         ]}

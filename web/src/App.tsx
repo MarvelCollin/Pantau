@@ -6,6 +6,7 @@ import { Content } from './panel/Content'
 import { PhoneSearch } from './panel/PhoneSearch'
 import { Sheet } from './panel/Sheet'
 import { SidePanel } from './panel/SidePanel'
+import { useStore } from './state/store'
 import { useContentKey, useEscape, usePanelFocus } from './panel/usePanel'
 import { MapUi } from './ui/MapUi'
 import { Telemetry } from './ui/Telemetry'
@@ -15,6 +16,8 @@ const MapView = lazy(() => import('./map/MapView').then((m) => ({ default: m.Map
 
 function skipToMap(event: MouseEvent) {
   event.preventDefault()
+  const { cover, setDetent } = useStore.getState()
+  if (cover === 'whole') setDetent('peek')
   document.getElementById('map')?.focus()
 }
 

@@ -10,7 +10,7 @@ import { mainLayer } from '../now/leads'
 import { useStore } from '../state/store'
 import { More } from '../ui/Detail'
 import { ListRow } from '../ui/ListRow'
-import { LayerMark } from '../ui/Mark'
+import { Mark } from '../ui/Mark'
 import { useOpen } from './memory'
 import { nearFirst } from './nearFirst'
 import styles from './Home.module.css'
@@ -26,7 +26,7 @@ function Group({ group }: { group: ViewGroup }) {
       <ul>
         {items.map((item) => (
           <li key={item.id}>
-            <ListRow mark={<LayerMark id={item.layer} size={22} color={item.level ? `var(--lvl-${item.level})` : undefined} />} title={item.title} onClick={() => select({ kind: 'item', layer: item.layer, id: item.id })} />
+            <ListRow mark={<Mark {...item.look} size={22} />} title={item.title} onClick={() => select({ kind: 'item', layer: item.layer, id: item.id })} />
           </li>
         ))}
       </ul>

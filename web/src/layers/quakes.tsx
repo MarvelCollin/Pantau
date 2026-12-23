@@ -33,6 +33,10 @@ export interface Quake {
 
 const DAY_MS = 24 * 3600_000
 
+export function quakeTraits(q: Pick<Quake, 'time'>, now = Date.now()) {
+  return { recent: now - q.time < DAY_MS ? 1 : 0 }
+}
+
 export function useQuakes(enabled = true) {
   return useEnvelope<Quake[]>({ key: 'quakes', path: '/api/quakes', enabled, staleMs: 60_000, pollMs: 60_000 })
 }
@@ -72,7 +76,7 @@ function QuakesLayer() {
         .map((q) => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [q.lon, q.lat] },
-          properties: { id: q.id, mag: q.mag, recent: now - q.time < DAY_MS ? 1 : 0, weight: q.mag, ring: q.mag >= 6 ? 1 + (q.mag - 5.5) * 0.25 : 1, title: `M ${q.mag.toFixed(1)}, ${plainPlace(q.place)}` },
+          properties: { id: q.id, mag: q.mag, ...quakeTraits(q, now), weight: q.mag, ring: q.mag >= 6 ? 1 + (q.mag - 5.5) * 0.25 : 1, title: `M ${q.mag.toFixed(1)}, ${plainPlace(q.place)}` },
         })),
     }
   }, [items])
@@ -133,7 +137,7 @@ function QuakeDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="quakes" title={plainPlace(q.place)} subtitle={`${formatAgo(q.time)}, ${dateAt(q.time, zoneAt(q.lon, q.lat))}`} />
+      <DetailHeader layer="quakes" traits={quakeTraits(q)} title={plainPlace(q.place)} subtitle={`${formatAgo(q.time)}, ${dateAt(q.time, zoneAt(q.lon, q.lat))}`} />
       <StaleNote layer="quakes" />
       <Lead value={`M ${q.mag.toFixed(1)}`} label={`${Math.round(q.depthKm)} km deep, ${depthWord(q.depthKm)}`} />
       {q.tsunami && (isTsunamiRisk(q) ? <Notice tone="danger">{q.tsunami}</Notice> : <p>{q.tsunami}</p>)}

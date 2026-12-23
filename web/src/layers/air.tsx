@@ -36,6 +36,12 @@ export const airCategories: Record<AirCategory, { en: string; color: string; adv
   hazardous: { en: 'Hazardous', color: '--air-hazardous', advice: 'Stay indoors with the windows shut and follow the local health office.' },
 }
 
+export const ALL_AIR_ZOOM = 6
+
+export function airCategoryOf(name: string) {
+  return Object.values(airCategories).find((c) => c.en === name)
+}
+
 export function ispuLabel(ispu: number) {
   return ispu > ISPU_TOP ? `${ISPU_TOP}+` : String(ispu)
 }
@@ -72,13 +78,15 @@ function AirLayer() {
   )
 
   const specs = useMemo<LayerSpec[]>(() => {
+    const worthShowing: ExpressionSpecification = ['any', ['>', ['get', 'ispu'], 100], ['>=', ['zoom'], ALL_AIR_ZOOM]]
     return [
       {
         id: 'air-dot',
         type: 'symbol',
+        filter: worthShowing,
         layout: {
           'icon-image': ['concat', 'tile-', ['get', 'cat']],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 3, byWorry(0.26, 0.55), 6, byWorry(0.42, 0.75), 9, byWorry(0.8, 1)],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 3, byWorry(0.42, 0.55), 6, byWorry(0.42, 0.75), 9, byWorry(0.8, 1)],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
           'symbol-sort-key': ['get', 'ispu'],
@@ -88,8 +96,8 @@ function AirLayer() {
       {
         id: 'air-value',
         type: 'symbol',
-        minzoom: 6.5,
-        layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-offset': labelOffset(selected, 1.1), 'text-anchor': 'top' },
+        filter: ['any', ['>', ['get', 'ispu'], 100], ['>=', ['zoom'], 6.5]],
+        layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 12, 7, 13], 'text-offset': labelOffset(selected, 0.75), 'text-anchor': 'top', 'symbol-sort-key': ['-', ['get', 'ispu']] },
         paint: labelPaint(palette),
       } as LayerSpec,
     ]
@@ -105,9 +113,10 @@ function AirDetail({ id }: { id: string }) {
   const { data } = useAir()
   const s = data?.items.find((i) => i.id === id)
   if (!s) return <Gone layer="air" loading={data ? false : undefined} />
-  const cat = airCategories[s.category]
+  const category = airCategories[s.category]
   const here: LonLat = [s.lon, s.lat]
   const doubtful = isDoubtful(s, data!.items)
+  const cat = doubtful ? 'none' : s.category
   const near = data!.items
     .filter((o) => o.id !== s.id)
     .map((o) => ({ o, km: distanceKm([o.lon, o.lat], here) }))
@@ -116,12 +125,12 @@ function AirDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="air" title={niceName(s.city)} subtitle={`Measured at ${clockAt(s.time, zoneAt(s.lon, s.lat))}, ${formatAgo(s.time)}`} />
+      <DetailHeader layer="air" traits={{ cat }} title={niceName(s.city)} subtitle={`Measured at ${clockAt(s.time, zoneAt(s.lon, s.lat))}, ${formatAgo(s.time)}`} />
       <StaleNote layer="air" />
       {doubtful ? (
         <Lead value="Probably wrong" label={`The sensor sent ISPU ${formatNumber(s.ispu)}, far above the top of the scale, and no station near it agrees. See the stations below.`} />
       ) : (
-        <Lead value={cat.en} tone={`var(${cat.color})`} label={`ISPU ${ispuLabel(s.ispu)}. ${cat.advice}`} />
+        <Lead value={category.en} tone={`var(${category.color})`} label={`ISPU ${ispuLabel(s.ispu)}. ${category.advice}`} />
       )}
       {s.ispu > ISPU_TOP && !doubtful && <Notice>The station sent {formatNumber(s.ispu)}, above the top of the scale. The sensor may be wrong.</Notice>}
       <Facts

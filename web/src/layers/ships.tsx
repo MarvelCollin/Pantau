@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import type { Feature } from 'geojson'
-import { formatAgo, formatCoord, formatNumber, plural } from '../lib/format'
+import { formatAgo, formatCoord, formatNumber, lowerFirst, plural } from '../lib/format'
 import type { LonLat } from '../lib/geo'
 import { useNow } from '../lib/useNow'
 import { useMap } from '../map/context'
@@ -14,6 +14,7 @@ import { Tracker, frameInterval, type Fix } from '../motion/tracker'
 import { useLayerOn, useSelectedId, useStore } from '../state/store'
 import { DetailHeader, ExternalLink, Facts, Gone, More, Section, StaleNote, Stats } from '../ui/Detail'
 import { gather } from './crowd'
+import { courseOf, isMadeFast, isMoving, shipTraits, speedOf } from './shipState'
 import { TrailBook, trailLine } from './trails'
 import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
@@ -35,8 +36,6 @@ export interface Ship {
 }
 
 const KNOT_MS = 0.514444
-const MOVING_KN = 0.5
-const UNDER_WAY_KN = 2
 const TRAIL_MS = 60 * 60_000
 
 const statusNames = ['Under way', 'At anchor', 'Not under command', 'Hard to manoeuvre', 'Limited by its draught', 'Moored', 'Aground', 'Fishing', 'Under sail']
@@ -55,22 +54,6 @@ function typeName(code?: number): string | undefined {
   if (code >= 70 && code < 80) return 'Cargo ship'
   if (code >= 80 && code < 90) return 'Tanker'
   return undefined
-}
-
-function speedOf(s: Ship): number | undefined {
-  return s.speed ?? undefined
-}
-
-function courseOf(s: Ship): number | undefined {
-  return s.course ?? s.heading ?? undefined
-}
-
-function isMadeFast(s: Ship): boolean {
-  return s.status === 1 || s.status === 5
-}
-
-function isMoving(s: Ship): boolean {
-  return (speedOf(s) ?? 0) > (isMadeFast(s) ? UNDER_WAY_KN : MOVING_KN)
 }
 
 function shipName(s: Ship): string {
@@ -176,7 +159,7 @@ function ShipsLayer() {
       for (const { id, s, course, at } of [...alone, ...chosen]) {
         const moving = isMoving(s)
         if (moving) wait = Math.min(wait, frameInterval((speedOf(s) ?? 0) * KNOT_MS, at[1], zoom))
-        point(at, { id, role: 'ship', course, known: courseOf(s) === undefined ? 0 : 1, moving: moving ? 1 : 0, label: shipName(s), title: [shipName(s), typeName(s.shipType), stateOf(s).toLowerCase()].filter(Boolean).join(', ') })
+        point(at, { id, role: 'ship', course, ...shipTraits(s), label: shipName(s), title: [shipName(s), typeName(s.shipType), stateOf(s).toLowerCase()].filter(Boolean).join(', ') })
       }
       for (const { center, members, zoom: opens } of crowds) point(center, { id: `crowd-${members[0].id}`, role: 'crowd', count: members.length, opens, title: `${plural(members.length, 'ship')} here, click to look closer` })
       for (const { id, at } of chosen) {
@@ -213,7 +196,7 @@ function ShipDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="ships" title={shipName(s)} subtitle={[typeName(s.shipType), stateOf(s)].filter(Boolean).join(', ')} />
+      <DetailHeader layer="ships" traits={shipTraits(s)} title={shipName(s)} subtitle={[typeName(s.shipType) ?? 'Ship', lowerFirst(stateOf(s))].join(', ')} />
       <StaleNote layer="ships" />
       <Stats
         items={[

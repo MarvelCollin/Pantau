@@ -11,6 +11,8 @@
   --on-brand: #f6f9f8;
   --action: #a8431b;
   --danger: #b3261e;
+  --danger-fill: #b3261e;
+  --on-danger: #ffffff;
   --warning: #7d5200;
   --success: #31693f;
   --brand-mark: #1f4d55;
@@ -23,6 +25,7 @@
   --lvl-1: #448247;
   --lvl-2: #e0b400;
   --lvl-3: #e67817;
+  --lvl-3-text: #b45309;
   --lvl-4: #c62828;
   --air-moderate: #d6b300;
   --air-hazardous: #5b2a4f;
@@ -91,6 +94,7 @@
   --on-brand: #0f2026;
   --action: #f2b98f;
   --danger: #ff9a8f;
+  --danger-fill: #c8352b;
   --warning: #ebc06a;
   --success: #8ccb99;
   --brand-mark: #bfe3e8;
@@ -103,6 +107,7 @@
   --lvl-1: #6cb170;
   --lvl-2: #edc83c;
   --lvl-3: #f28f3b;
+  --lvl-3-text: #f28f3b;
   --lvl-4: #ef5348;
   --air-moderate: #e2cf4a;
   --air-hazardous: #e05fc9;
@@ -122,6 +127,12 @@
   --c-air: #c3d98a;
 
   --float: 0 0 0 1px rgb(255 255 255 / 0.07), 0 8px 26px rgb(0 0 0 / 0.55);
+}
+
+@media (max-width: 899px) {
+  :root[data-shell='side'] {
+    --panel-w: 320px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

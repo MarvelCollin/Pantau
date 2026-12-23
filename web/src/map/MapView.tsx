@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Map as MapLibre, setWorkerUrl, type GeoJSONSource, type MapMouseEvent } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import { lookOf } from '../layers/looks'
 import { prefersReducedMotion } from '../lib/motion'
+import { useCovered } from '../panel/useCovered'
 import { useStore, type Pick } from '../state/store'
 import { MapTooltip, type TooltipState } from '../ui/MapTooltip'
 import { readAddress, writeAddress } from './address'
@@ -71,7 +73,7 @@ function hitsAt(map: MapLibre, e: MapMouseEvent, reach: number): Hit[] {
     const opens = zoom && feature.geometry.type === 'Point' ? { at: feature.geometry.coordinates as [number, number], zoom: Number(zoom) } : undefined
     const key = `${layer}:${id}`
     const known = found.get(key)
-    if (!known || known.distance > distance) found.set(key, { kind: 'item', layer, id: String(id), title: String(feature.properties?.title ?? id), level: feature.properties?.level, ...(layer === 'reports' ? { shape: String(feature.properties?.icon).split('-')[0], at: feature.properties?.at } : {}), ...(opens ? { opens } : {}), distance })
+    if (!known || known.distance > distance) found.set(key, { kind: 'item', layer, id: String(id), title: String(feature.properties?.title ?? id), look: lookOf(layer, feature.properties), ...(layer === 'reports' ? { at: feature.properties?.at } : {}), ...(opens ? { opens } : {}), distance })
   }
   return [...found.values()].sort((a, b) => a.distance - b.distance)
 }
@@ -145,7 +147,7 @@ export function MapView({ children }: { children: ReactNode }) {
       publishedAt = performance.now()
       const b = instance.getBounds()
       const c = instance.getCenter()
-      useStore.getState().setView({ center: [c.lng, c.lat], zoom: instance.getZoom(), bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] })
+      useStore.getState().setView({ center: [c.lng, c.lat], zoom: instance.getZoom(), bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], share: camera.countryShare })
     }
     let addressTimer = 0
     const writeSoon = () => {
@@ -296,6 +298,7 @@ export function MapView({ children }: { children: ReactNode }) {
   }, [map, orbiting])
 
   useRimLift(map)
+  const covered = useCovered()
 
   const firstTilt = useRef(true)
   useEffect(() => {
@@ -325,7 +328,7 @@ export function MapView({ children }: { children: ReactNode }) {
   }, [map, selection, spot])
 
   return (
-    <div className={styles.wrap}>
+    <div className={styles.wrap} inert={covered.map}>
       <div ref={container} className={styles.map} role="region" aria-label="Map of Indonesia" />
       <MapContext.Provider value={map}>{children}</MapContext.Provider>
       {tooltip && <MapTooltip {...tooltip} />}

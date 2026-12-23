@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { Look } from '../layers/looks'
 import { defaultLayers, layerIds, type LayerId } from '../layers/registry'
 import { readAddress, writeAddress } from '../map/address'
 import { camera, type View } from '../map/camera'
@@ -24,8 +25,7 @@ export type Selection = ItemSelection | { kind: 'point'; lat: number; lon: numbe
 
 export interface Pick extends ItemSelection {
   title: string
-  level?: number
-  shape?: string
+  look?: Look
   at?: number
 }
 
@@ -33,6 +33,7 @@ export interface ViewState {
   center: [number, number]
   zoom: number
   bounds: [number, number, number, number]
+  share: number
 }
 
 export interface AirportFilter {
@@ -42,6 +43,7 @@ export interface AirportFilter {
 
 export type Route = 'home' | 'layers' | 'about' | 'airport'
 export type Detent = 'peek' | 'half' | 'full'
+export type Cover = 'low' | 'high' | 'whole'
 export type Follow = 'off' | 'on' | 'paused'
 
 export interface Arrival {
@@ -60,10 +62,12 @@ interface Store {
   spot: [number, number] | null
   route: Route
   detent: Detent
+  cover: Cover
   searching: boolean
   follow: Follow
   tilted: boolean
   orbiting: string | null
+  mountainReady: boolean
   bearing: number
   airportFilter: AirportFilter | null
   status: Partial<Record<LayerId, LayerStatus>>
@@ -235,10 +239,12 @@ export const useStore = create<Store>((set, get) => ({
   spot: firstEntry.spot ?? null,
   route: firstRoute,
   detent: firstSelection || firstPicks.length > 0 || firstRoute !== 'home' ? 'half' : 'peek',
+  cover: 'low',
   searching: false,
   follow: 'off',
   tilted: false,
   orbiting: null,
+  mountainReady: false,
   bearing: 0,
   airportFilter: firstEntry.airport ?? null,
   status: {},

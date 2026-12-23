@@ -3,7 +3,7 @@
   top: calc(var(--s2) + var(--safe-top));
   left: var(--s3);
   right: var(--s3);
-  z-index: var(--z-map-ui);
+  z-index: calc(var(--z-map-ui) + 1);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -76,4 +76,10 @@
   flex: 1;
   min-height: 0;
   padding: var(--s3) var(--s4) calc(var(--s4) + var(--safe-bottom));
+}
+
+@media (forced-colors: active) {
+  .pill {
+    border: 1px solid CanvasText;
+  }
 }

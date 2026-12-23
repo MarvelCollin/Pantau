@@ -2,8 +2,9 @@
   position: relative;
   display: flex;
   gap: 6px;
-  margin: 0 calc(var(--s4) * -1);
-  padding: 2px var(--s4);
+  margin: -4px calc(var(--s4) * -1);
+  padding: 6px var(--s4);
+  scroll-padding-inline: var(--s4);
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
@@ -54,4 +55,16 @@
 
 .chip[aria-pressed='true'] path {
   fill: var(--on-brand);
+}
+
+@media (forced-colors: active) {
+  .chip[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .chip[aria-pressed='true'] path {
+    fill: HighlightText;
+  }
 }

@@ -8,6 +8,7 @@ import { formatAgo } from '../lib/format'
 import { pageTitle } from '../lib/pageTitle'
 import { useNow } from '../lib/useNow'
 import { useStore, type Selection } from '../state/store'
+import { NewTabNote } from '../ui/Detail'
 import styles from './Panel.module.css'
 
 function Source({ layer }: { layer: LayerId | 'point' }) {
@@ -21,6 +22,7 @@ function Source({ layer }: { layer: LayerId | 'point' }) {
           {i > 0 && (i === all.length - 1 ? ' and ' : ', ')}
           <a href={r.url} target="_blank" rel="noreferrer noopener">
             {r.name}
+            <NewTabNote />
           </a>
         </span>
       ))}
@@ -64,14 +66,14 @@ export function DetailPage({ selection }: { selection: NonNullable<Selection> })
 
   return (
     <div className={styles.detail}>
-      {Detail && selection.kind === 'item' ? <Detail id={selection.id} /> : selection.kind === 'point' ? <PointWeather lat={selection.lat} lon={selection.lon} /> : null}
-      <Source layer={selection.kind === 'item' ? selection.layer : 'point'} />
       <div className={styles.tools}>
         <ShareButton />
         <button type="button" className={styles.round} onClick={() => select(null)} aria-label="Close">
           <X size={20} weight="bold" aria-hidden="true" />
         </button>
       </div>
+      {Detail && selection.kind === 'item' ? <Detail id={selection.id} /> : selection.kind === 'point' ? <PointWeather lat={selection.lat} lon={selection.lon} /> : null}
+      <Source layer={selection.kind === 'item' ? selection.layer : 'point'} />
     </div>
   )
 }

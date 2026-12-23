@@ -81,6 +81,7 @@
   padding-top: var(--s3);
   border-top: 1px solid var(--hairline);
   font-size: var(--text-sm);
+  line-height: 2;
   color: var(--muted);
 }
 
@@ -139,6 +140,14 @@
 .theme input:checked + span {
   background: var(--brand);
   color: var(--on-brand);
+}
+
+@media (forced-colors: active) {
+  .theme input:checked + span {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 .theme input:focus-visible + span {

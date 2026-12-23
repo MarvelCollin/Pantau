@@ -185,7 +185,7 @@ function VolcanoDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="volcanoes" kind={`Volcano, ${level.id}`} title={v.name} subtitle={`${v.regency}, ${v.province}`} glance={`Level ${v.level} of 4${v.erupting ? ', erupting now' : ''}, ${formatNumber(v.elevationM)} m`} />
+      <DetailHeader layer="volcanoes" traits={{ level: v.level }} kind={`Volcano, ${level.id}`} title={v.name} subtitle={`${v.regency}, ${v.province}`} glance={`Level ${v.level} of 4${v.erupting ? ', erupting now' : ''}, ${formatNumber(v.elevationM)} m`} />
       <StaleNote layer="volcanoes" />
       <Lead value={level.id} tone={`var(--lvl-${v.level})`} label={`Level ${v.level} of 4. ${v.erupting ? 'Keep well away from the closed area.' : level.means}`} />
       {v.erupting && <Notice tone="danger">MAGMA marks this volcano as erupting.</Notice>}
@@ -193,8 +193,8 @@ function VolcanoDetail({ id }: { id: string }) {
         <ActionButton
           primary
           onClick={() => {
-            useStore.setState({ tilted: true, detent: 'peek', orbiting: v.name })
-            camera.orbit([v.lon, v.lat], 12.6, () => useStore.setState({ orbiting: null }))
+            useStore.setState({ tilted: true, detent: 'peek', orbiting: v.name, mountainReady: false })
+            camera.orbit([v.lon, v.lat], 12.6, { onTilt: () => useStore.setState({ mountainReady: true }), onEnd: () => useStore.setState({ orbiting: null }) })
           }}
         >
           <Cube size={18} weight="bold" aria-hidden="true" />

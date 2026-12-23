@@ -4,7 +4,7 @@ import type { FeatureCollection } from 'geojson'
 import type { LayerId } from '../layers/registry'
 import { useStore } from '../state/store'
 import type { LonLat } from './camera'
-import { firstLabelLayer, interactiveLayers, useMap } from './context'
+import { firstCountryLabelLayer, firstLabelLayer, interactiveLayers, useMap } from './context'
 import { settle } from './focus'
 
 type DataLayer = Exclude<LayerSpecification, { type: 'background' }>
@@ -18,7 +18,8 @@ interface Options {
   data?: FeatureCollection
   visible: boolean
   interactive?: string[]
-  belowLabels?: 'dots' | 'all'
+  belowLabels?: 'dots'
+  belowCountryLabels?: string[]
   moving?: boolean
 }
 
@@ -26,18 +27,23 @@ export const emptyCollection: FeatureCollection = { type: 'FeatureCollection', f
 
 const NONE: string[] = []
 
-export function useMapLayer({ owner, sourceId, source, layers, data, visible, interactive = NONE, belowLabels, moving }: Options) {
+export function useMapLayer({ owner, sourceId, source, layers, data, visible, interactive = NONE, belowLabels, belowCountryLabels = NONE, moving }: Options) {
   const map = useMap()
   const sourceRef = useRef(source)
   const layersRef = useRef(layers)
   layersRef.current = layers
   const interactiveKey = interactive.join(',')
+  const loweredKey = belowCountryLabels.join(',')
 
   useEffect(() => {
     if (!map) return
     map.addSource(sourceId, { type: 'geojson', data: emptyCollection, promoteId: 'id', ...sourceRef.current })
-    const before = belowLabels ? firstLabelLayer(map) : undefined
-    for (const layer of layersRef.current) map.addLayer({ ...layer, source: sourceId, metadata: { pantau: owner } } as LayerSpecification, layer.type === 'circle' || belowLabels === 'all' ? before : undefined)
+    const lowered = loweredKey.split(',')
+    const beforeOf = (layer: LayerSpec) => {
+      if (lowered.includes(layer.id)) return firstCountryLabelLayer(map)
+      return belowLabels && layer.type === 'circle' ? firstLabelLayer(map) : undefined
+    }
+    for (const layer of layersRef.current) map.addLayer({ ...layer, source: sourceId, metadata: { pantau: owner } } as LayerSpecification, beforeOf(layer))
     const names = interactiveKey ? interactiveKey.split(',') : []
     for (const id of names) interactiveLayers.set(id, owner)
     const added = layersRef.current.map((l) => l.id)
@@ -47,7 +53,7 @@ export function useMapLayer({ owner, sourceId, source, layers, data, visible, in
       for (const id of added) if (map.getLayer(id)) map.removeLayer(id)
       if (map.getSource(sourceId)) map.removeSource(sourceId)
     }
-  }, [map, sourceId, owner, belowLabels, interactiveKey])
+  }, [map, sourceId, owner, belowLabels, loweredKey, interactiveKey])
 
   const push = useCallback(
     (next: FeatureCollection) => {

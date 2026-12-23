@@ -1,4 +1,4 @@
-import { airCategories } from '../layers/air'
+import { ALL_AIR_ZOOM, airCategories } from '../layers/air'
 import { smokeAirMissing } from '../layers/missing'
 import type { LayerId } from '../layers/registry'
 import type { Shape } from '../map/shapes'
@@ -20,7 +20,7 @@ const legends: Partial<Record<LayerId, Item[]>> = {
   flights: [
     { shape: 'jet', color: c('flights'), label: 'In the air' },
     { shape: 'jet', color: 'var(--c-volcanoes)', label: 'Military' },
-    { shape: 'jet', color: 'var(--danger)', label: 'Emergency' },
+    { shape: 'jet', color: 'var(--lvl-4)', label: 'Emergency' },
     { shape: 'jet', color: 'var(--muted)', label: 'On the ground' },
   ],
   ships: [
@@ -97,6 +97,7 @@ function Swatch({ item }: { item: Item }) {
 export function Legend({ id, label }: { id: LayerId; label: string }) {
   const estimated = useStore((s) => !!s.status.weather?.note?.includes('satellite'))
   const clear = useStore((s) => smokeAirMissing(s.status.smoke?.missing))
+  const far = useStore((s) => (s.view?.zoom ?? 0) < ALL_AIR_ZOOM)
   if (id === 'weather')
     return (
       <div className={styles.rains} role="img" aria-label="Rain key. Radar runs from blue for light rain to red for heavy rain. The fainter satellite estimate runs from green to red.">
@@ -120,6 +121,7 @@ export function Legend({ id, label }: { id: LayerId; label: string }) {
           {item.label}
         </li>
       ))}
+      {id === 'air' && far && <li className={styles.item}>Zoom in to see good and moderate air</li>}
     </ul>
   )
 }

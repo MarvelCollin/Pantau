@@ -55,6 +55,13 @@
   font-weight: 600;
 }
 
+.failed a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+
 .caption {
   font-size: var(--text-sm);
   color: var(--muted);

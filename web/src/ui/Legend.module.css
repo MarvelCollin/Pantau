@@ -26,6 +26,7 @@
   width: 24px;
   height: 14px;
   border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--control);
   background: linear-gradient(90deg, rgb(146 122 90 / 0.3), rgb(124 58 40 / 0.75));
 }
 
@@ -61,4 +62,13 @@
 .satellite {
   opacity: 0.55;
   background: linear-gradient(90deg, #00b400, #7bd800, #fff200, #ff8a00, #e00000);
+}
+
+@media (forced-colors: active) {
+  .dot,
+  .haze,
+  .radar,
+  .satellite {
+    forced-color-adjust: none;
+  }
 }

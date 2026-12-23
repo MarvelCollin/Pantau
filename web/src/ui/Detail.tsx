@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowClockwise, ArrowSquareOut, CaretDown } from '@phosphor-icons/react'
+import { lookOf, type Traits } from '../layers/looks'
 import { refreshLayer } from '../layers/refresh'
 import { layerInfo, type LayerId } from '../layers/registry'
 import { formatAgo } from '../lib/format'
 import { setTitle } from '../lib/pageTitle'
 import { SIDE_PANEL, useMedia } from '../lib/useMedia'
 import { useStore } from '../state/store'
-import { LayerMark } from './Mark'
+import { Mark } from './Mark'
 import styles from './Detail.module.css'
 
-export function DetailHeader({ layer, title, subtitle, glance, kind }: { layer: LayerId; title: ReactNode; subtitle?: ReactNode; glance?: string; kind?: string }) {
+export function DetailHeader({ layer, traits, title, subtitle, glance, kind }: { layer: LayerId; traits?: Traits; title: ReactNode; subtitle?: ReactNode; glance?: string; kind?: string }) {
   const side = useMedia(SIDE_PANEL)
   const small = useStore((s) => s.detent === 'peek') && !side
   const line = (small && glance) || subtitle
@@ -21,7 +22,7 @@ export function DetailHeader({ layer, title, subtitle, glance, kind }: { layer: 
   return (
     <header className={styles.header} data-peek>
       <p className={styles.kind}>
-        <LayerMark id={layer} size={20} />
+        <Mark {...lookOf(layer, traits)} size={20} />
         {label}
       </p>
       <h2 className={styles.title} id="detail-title" tabIndex={-1}>
@@ -98,12 +99,16 @@ export function ActionButton({ children, onClick, pressed, primary }: { children
   )
 }
 
+export function NewTabNote() {
+  return <span className="sr-only">, opens in a new tab</span>
+}
+
 export function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a className={styles.external} href={href} target="_blank" rel="noreferrer noopener">
       {children}
       <ArrowSquareOut size={16} weight="bold" aria-hidden="true" />
-      <span className="sr-only">, opens in a new tab</span>
+      <NewTabNote />
     </a>
   )
 }
@@ -173,7 +178,7 @@ export function Photo({ src, alt, width, height, credit, from }: { src: string; 
   return (
     <figure ref={figure} className={styles.photo} data-state={state === 'slow' ? 'loading' : state}>
       {state === 'slow' && <p className={styles.slow}>The photo is still loading{from ? ` from ${from}` : ''}</p>}
-      <img src={src} alt={alt} width={width} height={height} loading="lazy" onLoad={() => setState('ready')} onError={() => setState('failed')} />
+      <img className={state === 'ready' ? undefined : 'skeleton'} src={src} alt={alt} width={width} height={height} loading="lazy" onLoad={() => setState('ready')} onError={() => setState('failed')} />
       {credit && <figcaption>{credit}</figcaption>}
     </figure>
   )

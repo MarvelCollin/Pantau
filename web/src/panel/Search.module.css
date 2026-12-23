@@ -65,6 +65,13 @@
   background: var(--panel-sunk);
 }
 
+@media (forced-colors: active) {
+  .option[aria-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .mark {
   flex: none;
   display: grid;

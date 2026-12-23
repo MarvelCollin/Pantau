@@ -56,6 +56,18 @@
   box-shadow: 0 0 0 1px var(--control);
 }
 
+@media (forced-colors: active) {
+  .swatch {
+    forced-color-adjust: none;
+  }
+
+  .action[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
 .leadUnit {
   font-size: var(--text-lg);
   font-weight: 550;
@@ -172,6 +184,12 @@
   border-top: 1px solid var(--hairline);
 }
 
+.section:not(:has(> :not(.external))) {
+  gap: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .section > * {
   max-width: 100%;
 }
@@ -209,8 +227,8 @@
 }
 
 .notice[data-tone='danger'] {
-  background: var(--danger);
-  color: var(--panel);
+  background: var(--danger-fill);
+  color: var(--on-danger);
 }
 
 .prose {
@@ -273,6 +291,10 @@
 
 .photo figcaption a {
   color: inherit;
+}
+
+.photo[data-state='loading'] img {
+  background: var(--panel-press);
 }
 
 .wait {

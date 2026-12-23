@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { countryName, distancesIn, feltGroups, isIndonesia, plainPlace } from './place.ts'
+import { countryName, distancesIn, feltGroups, isIndonesia, plainPlace, lowerSeaLand } from './place.ts'
 
 test('compass codes and official prefixes become plain words', () => {
   assert.equal(plainPlace('123 km WSW of Gorontalo, Indonesia'), '123 km west-south-west of Gorontalo, Indonesia')
@@ -24,4 +24,9 @@ test('felt reports are grouped by strength, strongest first', () => {
 
 test('advice distances are read once each', () => {
   assert.deepEqual(distancesIn('sejauh 13 km, 500 meter, hingga jarak 17 km, radius 5 Km, 5 km'), [5, 13, 17])
+})
+
+test('sea and land lose their capital inside a sentence, names keep it', () => {
+  assert.equal(lowerSeaLand('At sea, 80 km south of Pacitan'), 'at sea, 80 km south of Pacitan')
+  assert.equal(lowerSeaLand('Riau'), 'Riau')
 })

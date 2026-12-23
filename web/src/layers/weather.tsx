@@ -12,7 +12,7 @@ import { firstLabelLayer, useMap } from '../map/context'
 import { useLayerOn, useStore } from '../state/store'
 import { positionOf, useTimeline } from '../time/timeline'
 import { ActionButton, Actions, DetailHeader, ExternalLink, Facts, Lead, Prose, Section } from '../ui/Detail'
-import { airCategories, ispuLabel, useAir } from './air'
+import { airCategories, airCategoryOf, ispuLabel, useAir } from './air'
 import { isDoubtful } from './doubt'
 import { nearestFire, smokePassing } from './fireNear'
 import { isFire } from './hotspots'
@@ -252,6 +252,9 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
   const pm = air.data?.current.pm2_5
   const airWord = measured ? airCategories[measured.s.category].en : pm === undefined ? undefined : pmWord(pm)
 
+  const airColor = airWord && airCategoryOf(airWord)?.color
+  const airTone = airColor && `var(${airColor})`
+
   const p = place.data
   const online = useOnline()
   const water = p?.localityInfo?.informative?.find((i) => /\b(sea|ocean|gulf|bay|strait)\b/i.test(i.description ?? ''))?.name
@@ -279,9 +282,9 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
       {fireView && (
         <>
           {measured ? (
-            <Lead value={airWord} label={`Air measured ${Math.max(1, Math.round(measured.km))} km away at ${clockAt(measured.s.time, zone)}, ISPU ${ispuLabel(measured.s.ispu)}`} />
+            <Lead value={airWord} tone={airTone} label={`Air measured ${Math.max(1, Math.round(measured.km))} km away at ${clockAt(measured.s.time, zone)}, ISPU ${ispuLabel(measured.s.ispu)}`} />
           ) : (
-            airWord && <Lead value={airWord} label={`Air here now, PM2.5 ${Math.round(pm!)} µg/m³ in the forecast model`} />
+            airWord && <Lead value={airWord} tone={airTone} label={`Air here now, PM2.5 ${Math.round(pm!)} µg/m³ in the forecast model`} />
           )}
           <Facts
             rows={[

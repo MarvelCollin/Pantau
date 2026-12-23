@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { flingTarget, sheetStops } from './detents.ts'
+import { coverOf, flingTarget, sheetStops } from './detents.ts'
 
 test('the map keeps more than half of the phone at the first two stops', () => {
   for (const height of [568, 640, 740, 844, 932]) {
@@ -29,4 +29,17 @@ test('short content does not open an empty sheet', () => {
   assert.equal(stops.full, 300)
   assert.equal(stops.half, 300)
   assert.ok(stops.peek < 300)
+})
+
+test('the map controls leave only when the panel takes their room', () => {
+  assert.equal(coverOf(844, 371, 68, 90), 'low')
+  assert.equal(coverOf(640, 282, 68, 90), 'low')
+  assert.equal(coverOf(844, 440, 68, 90), 'low')
+  assert.equal(coverOf(844, 620, 68, 0), 'high')
+  assert.equal(coverOf(844, 784, 68, 0), 'whole')
+})
+
+test('at 400 percent zoom the player shows only above the lowest panel', () => {
+  assert.equal(coverOf(256, 107, 68, 60), 'low')
+  assert.equal(coverOf(256, 196, 68, 60), 'whole')
 })

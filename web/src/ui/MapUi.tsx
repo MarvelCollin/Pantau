@@ -8,7 +8,8 @@ import { layerInfo } from '../layers/registry'
 import { REDUCED_MOTION, SIDE_PANEL, useMedia } from '../lib/useMedia'
 import { useOnline } from '../lib/useOnline'
 import { INDONESIA, camera } from '../map/camera'
-import { AWAY_ZOOM, isStrayed } from '../map/region'
+import { AWAY_ZOOM, ENOUGH_SHARE, isStrayed } from '../map/region'
+import { useCovered } from '../panel/useCovered'
 import { markSeen, useAlerts } from '../now/alerts'
 import { useStore } from '../state/store'
 import { LayerMark } from './Mark'
@@ -74,13 +75,14 @@ function FollowChip() {
 
 function OrbitChip() {
   const name = useStore((s) => s.orbiting)
+  const ready = useStore((s) => s.mountainReady)
   const still = useMedia(REDUCED_MOTION)
   if (!name) return null
   return (
     <div className={styles.chip}>
-      <span className={styles.chipMain}>
+      <span className={styles.chipMain} role="status">
         <LayerMark id="volcanoes" size={18} />
-        {still ? `Mountain view of ${name}` : `Circling ${name}`}
+        {!ready ? 'Loading the mountain' : still ? `Mountain view of ${name}` : `Circling ${name}`}
       </span>
       <button type="button" className={styles.chipEnd} onClick={() => camera.stopOrbit()} aria-label={`Stop circling ${name}`}>
         <X size={18} weight="bold" aria-hidden="true" />
@@ -165,7 +167,8 @@ export function MapUi() {
   const setTilted = useStore((s) => s.setTilted)
   const bearing = useStore((s) => s.bearing)
   const open = useStore((s) => s.open)
-  const away = useStore((s) => !!s.view && (s.view.zoom > AWAY_ZOOM || isStrayed(s.view.center)))
+  const away = useStore((s) => !!s.view && (s.view.zoom > AWAY_ZOOM || s.view.share < ENOUGH_SHARE || isStrayed(s.view.center)))
+  const covered = useCovered()
 
   useEffect(() => {
     if (!message) return
@@ -178,14 +181,16 @@ export function MapUi() {
       <div className={styles.north}>
         <Alerts />
         <Troubles />
-        <FollowChip />
-        <OrbitChip />
-        <FilterChip />
+        <div className={styles.group} inert={covered.map}>
+          <FollowChip />
+          <OrbitChip />
+          <FilterChip />
+        </div>
         <p role="status" className={message ? `${styles.chip} ${styles.message}` : 'sr-only'}>
           {message}
         </p>
       </div>
-      <div className={styles.south}>
+      <div className={styles.south} inert={covered.controls}>
         <div className={styles.corner}>
           {side && <ScaleBar />}
           <button type="button" className={styles.credit} onClick={() => open('about')}>

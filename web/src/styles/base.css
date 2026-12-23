@@ -55,6 +55,12 @@ dl {
   margin: 0;
 }
 
+p,
+small,
+dd {
+  text-wrap: pretty;
+}
+
 ul,
 ol {
   padding: 0;
@@ -70,6 +76,10 @@ a {
 :focus-visible {
   outline: 3px solid var(--action);
   outline-offset: 2px;
+}
+
+.maplibregl-canvas:focus-visible {
+  outline-offset: -4px;
 }
 
 .num {
@@ -182,7 +192,7 @@ a {
   left: var(--inset);
   width: var(--panel-w);
   padding: var(--s4);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-sm);
   background: var(--panel);
   box-shadow: var(--float);
 }
@@ -212,6 +222,6 @@ a {
     width: auto;
     height: 148px;
     overflow: hidden;
-    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    border-radius: var(--r-sm) var(--r-sm) 0 0;
   }
 }

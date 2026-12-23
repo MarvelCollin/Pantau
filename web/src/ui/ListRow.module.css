@@ -43,7 +43,16 @@ button.row:active {
   overflow-wrap: break-word;
 }
 
+.row[data-big='true'] .title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-stretch: 90%;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
 .sub {
+  text-wrap: pretty;
   font-size: var(--text-sm);
   color: var(--muted);
   overflow-wrap: break-word;

@@ -1,4 +1,5 @@
 import type { Map as MapLibre } from 'maplibre-gl'
+import { lookOf, type Look } from '../layers/looks'
 import type { LayerId } from '../layers/registry'
 import { openRect } from './viewport'
 import { camera } from './camera'
@@ -8,7 +9,7 @@ export interface ViewItem {
   layer: LayerId
   id: string
   title: string
-  level?: number
+  look: Look
   weight: number
 }
 
@@ -38,7 +39,7 @@ export function groupsInView(map: MapLibre, first?: LayerId): ViewGroup[] {
     if (!layer || id === undefined) continue
     const key = `${layer}:${id}`
     if (seen.has(key)) continue
-    seen.set(key, { layer, id: String(id), title: String(f.properties?.title ?? id), level: f.properties?.level, weight: Number(f.properties?.weight ?? f.properties?.rank ?? f.properties?.frp ?? 0) })
+    seen.set(key, { layer, id: String(id), title: String(f.properties?.title ?? id), look: lookOf(layer, f.properties), weight: Number(f.properties?.weight ?? f.properties?.rank ?? f.properties?.frp ?? 0) })
   }
   const items = [...seen.values()].sort((a, b) => b.weight - a.weight)
   const order = first ? [first, ...RANK.filter((id) => id !== first)] : RANK

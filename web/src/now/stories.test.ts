@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Quake } from '../layers/quakes'
 import type { Volcano } from '../layers/volcanoes'
-import { latestQuake, pickStories, storiesFor, URGENT } from './stories.ts'
+import { headlineOf, latestQuake, pickStories, storiesFor, URGENT } from './stories.ts'
 
 const now = 1_800_000_000_000
 const quake = (over: Partial<Quake>): Quake => ({ id: 'q', source: 'BMKG', time: now - 3600_000, lat: 0, lon: 120, mag: 4, depthKm: 10, place: 'Laut Banda', ...over })
@@ -143,4 +143,13 @@ test('the USGS flag warns while BMKG is silent', () => {
 test('a quake that shook people hard stays news for a day, a damaging one for three', () => {
   const at = (felt: string, hours: number) => pickStories({ now, quakes: [quake({ mag: 4.8, felt, time: now - hours * 3600_000 })] }).length
   assert.deepEqual([at('IV Garut', 13), at('V Garut', 13), at('V Garut', 25), at('VI Garut', 25), at('VII Garut', 71), at('VI Garut', 73)], [0, 1, 0, 1, 1, 0])
+})
+
+test('the top story says in words what the number beside a small row says', () => {
+  const [shaken] = pickStories({ now, quakes: [quake({ mag: 5.4 })] })
+  assert.equal(headlineOf(shaken).title, 'M 5.4, Laut Banda')
+  const station = { id: 's', city: 'PALEMBANG', province: 'SUMATERA SELATAN', address: '', time: now, ispu: 196, category: 'unhealthy' as const, lat: -3, lon: 104 }
+  const [air] = pickStories({ now, air: [station] })
+  assert.equal(headlineOf(air).title, 'Air is unhealthy in Palembang')
+  assert.match(headlineOf(air).sub, /^ISPU 196, /)
 })

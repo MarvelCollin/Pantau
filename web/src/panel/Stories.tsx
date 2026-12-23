@@ -1,11 +1,12 @@
 import { useRef } from 'react'
 import { Warning } from '@phosphor-icons/react'
+import { lookOf } from '../layers/looks'
 import { useAlerts, useRead } from '../now/alerts'
-import { URGENT, type Story } from '../now/stories'
+import { headlineOf, URGENT, type Story } from '../now/stories'
 import { useNews } from '../now/useNews'
 import { useStore } from '../state/store'
 import { ListRow } from '../ui/ListRow'
-import { LayerMark, Mark } from '../ui/Mark'
+import { Mark } from '../ui/Mark'
 import styles from './Home.module.css'
 
 function StoryMark({ story }: { story: Story }) {
@@ -15,8 +16,7 @@ function StoryMark({ story }: { story: Story }) {
         {story.figure}
       </span>
     )
-  if (story.layer === 'volcanoes') return <Mark shape="volcano" color={story.tone ?? 'var(--c-volcanoes)'} size={30} />
-  return <LayerMark id={story.layer} size={30} color={story.tone} />
+  return <Mark {...lookOf(story.layer)} color={story.tone ?? `var(--c-${story.layer})`} size={30} />
 }
 
 function openStory({ layer, id }: Story) {
@@ -36,6 +36,11 @@ function UrgentRow({ story }: { story: Story }) {
 export function StoryRow({ story }: { story: Story }) {
   if (story.weight >= URGENT) return <UrgentRow story={story} />
   return <ListRow mark={<StoryMark story={story} />} title={story.title} sub={story.sub} onClick={() => openStory(story)} />
+}
+
+export function TopStory({ story }: { story: Story }) {
+  if (story.weight >= URGENT) return <UrgentRow story={story} />
+  return <ListRow big {...headlineOf(story)} onClick={() => openStory(story)} />
 }
 
 export function UrgentNews() {

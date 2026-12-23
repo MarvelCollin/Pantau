@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEv
 import { camera } from '../map/camera'
 import { useStore, type Detent } from '../state/store'
 import { useTimeline } from '../time/timeline'
-import { flingTarget, sheetStops, type Stops } from './detents'
+import { coverOf, flingTarget, sheetStops, type Stops } from './detents'
 import { setOpenArea } from './usePanel'
 import styles from './Sheet.module.css'
 
@@ -88,9 +88,13 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
     }
     height.current = stops.full
     if (drag.current?.mode !== 'sheet' && !dragged.current) place(shown, false)
-    const covered = Math.min(shown, stops.half)
-    setOpenArea({ left: 0, bottom: covered, top: SEARCH_SPACE + safeTop() })
-    camera.setInsets({ left: 0, right: 0, bottom: covered + (player ? player + PLAYER_GAP : 0), top: SEARCH_SPACE + safeTop() }, calm.current && !busy)
+    const top = SEARCH_SPACE + safeTop()
+    const taken = player ? player + PLAYER_GAP : 0
+    const cover = coverOf(window.innerHeight, shown, top, taken)
+    const covered = cover === 'low' ? shown : Math.min(shown, stops.half)
+    useStore.setState({ cover })
+    setOpenArea({ left: 0, bottom: covered, top })
+    camera.setInsets({ left: 0, right: 0, bottom: covered + taken, top }, calm.current && !busy)
     calm.current = !busy
   }, [shown, stops, place, busy, player])
 
@@ -103,6 +107,8 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
     })
     return () => cancelAnimationFrame(frame)
   }, [])
+
+  useEffect(() => () => useStore.setState({ cover: 'low' }), [])
 
   useEffect(() => {
     if (detent !== 'full') body.current?.scrollTo({ top: 0 })

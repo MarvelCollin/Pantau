@@ -11,7 +11,7 @@ export interface ViewInfo {
 
 export const views: ViewInfo[] = [
   { id: 'overview', label: 'Overview', glyph: 'overview', layers: ['flights', 'quakes', 'volcanoes'] },
-  { id: 'sky', label: 'Sky', glyph: 'satellites', layers: ['flights', 'satellites'] },
+  { id: 'sky', label: 'Sky', glyph: 'flights', layers: ['flights', 'satellites'] },
   { id: 'sea', label: 'Sea', glyph: 'ships', layers: ['ships'] },
   { id: 'earth', label: 'Earth', glyph: 'volcanoes', layers: ['quakes', 'volcanoes'] },
   { id: 'fire', label: 'Fire', glyph: 'karhutla', layers: ['karhutla', 'smoke', 'firecrews', 'air'] },

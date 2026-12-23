@@ -17,6 +17,10 @@
   padding: 0 var(--s3);
 }
 
+.group {
+  display: contents;
+}
+
 :root[data-shell='side'] .north {
   padding-top: var(--s3);
 }
@@ -38,7 +42,8 @@
   align-items: center;
   gap: var(--s2);
   min-height: 44px;
-  padding: 0 var(--s4) 0 14px;
+  padding: 4px var(--s4) 4px 14px;
+  line-height: 1.3;
   border: 0;
   border-radius: 22px;
   background: none;
@@ -88,8 +93,8 @@ button.chipMain + .chipEnd {
 
 .alert {
   border-radius: var(--r-md, 16px);
-  background: var(--danger);
-  color: var(--panel);
+  background: var(--danger-fill);
+  color: var(--on-danger);
 }
 
 .alert .chipMain {
@@ -129,7 +134,13 @@ button.chipMain + .chipEnd {
   gap: var(--s3);
   padding: var(--s3);
   transform: translateY(calc(var(--open-bottom, 0px) * -1));
-  transition: transform var(--med) var(--ease);
+  transition:
+    transform var(--med) var(--ease),
+    opacity var(--fast) var(--ease);
+}
+
+.south[inert] {
+  opacity: 0;
 }
 
 .corner {
@@ -236,6 +247,25 @@ button.chipMain + .chipEnd {
   }
 }
 
+@media (max-height: 700px) {
+  :root[data-shell='sheet'] .north {
+    padding-right: 72px;
+  }
+}
+
+@media (forced-colors: active) {
+  .chip,
+  .buttons button {
+    border: 1px solid CanvasText;
+  }
+
+  .buttons button[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
 @media (max-height: 520px) {
   .south {
     padding: var(--s2);
@@ -268,5 +298,28 @@ button.chipMain + .chipEnd {
 
   .buttons [data-slot='out'] {
     grid-area: 3 / 2;
+  }
+}
+
+@media (max-height: 520px) and (pointer: coarse) {
+  .buttons [data-slot='in'],
+  .buttons [data-slot='out'] {
+    display: none;
+  }
+}
+
+@media (max-height: 340px) {
+  :root[data-shell='sheet'] .south {
+    grid-template-columns: 1fr;
+    padding: var(--s1);
+  }
+
+  :root[data-shell='sheet'] .corner,
+  :root[data-shell='sheet'] .buttons {
+    display: none;
+  }
+
+  :root[data-shell='sheet'] .time {
+    grid-row: auto;
   }
 }

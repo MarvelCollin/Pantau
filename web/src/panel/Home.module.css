@@ -21,8 +21,6 @@
 
 :root[data-shell='sheet'] .heading[data-first] {
   margin-top: 2px;
-  font-size: var(--text-md, 1rem);
-  line-height: 1.3;
 }
 
 .figure {
@@ -40,8 +38,8 @@
   margin: var(--s2) 0 var(--s1);
   padding: 0 var(--s2);
   border-radius: var(--r-sm);
-  background: var(--danger);
-  color: var(--panel);
+  background: var(--danger-fill);
+  color: var(--on-danger);
 }
 
 .urgent button {
@@ -135,7 +133,7 @@
 }
 
 .link > svg:first-child {
-  width: 28px;
+  width: 32px;
   color: var(--muted);
 }
 

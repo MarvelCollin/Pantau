@@ -22,7 +22,7 @@ import { usePalette } from '../map/usePalette'
 import { serverClock } from '../motion/clock'
 import { Tracker, frameInterval, metresPerPixel, type Fix, type Pose } from '../motion/tracker'
 import { useLayerOn, useSelectedId, useStore } from '../state/store'
-import { Actions, ActionButton, DetailHeader, ExternalLink, Facts, Gone, More, Notice, Photo, Section, Stats } from '../ui/Detail'
+import { Actions, ActionButton, DetailHeader, ExternalLink, Facts, Gone, More, NewTabNote, Notice, Photo, Section, Stats } from '../ui/Detail'
 import { aircraft, movesAlong, planeShape, planeTone, routeLabel, servesAirport, stillText, type Aircraft, type Flight, type RouteAirport } from './aircraft'
 import { airlineName, flightNumber } from './airlines'
 import { typeLabel } from './aircraftTypes'
@@ -71,6 +71,7 @@ const FASTEST_FRAME_MS = 24
 const LEAVE_MS = 350
 const GROUND_CHECK_MS = 250
 const UNSEEN_PIXELS = 4
+const CALM_OPACITY = 0.75
 const MODEL_PIXELS = 46
 const CHOSEN_MODEL_PIXELS = 104
 
@@ -244,7 +245,7 @@ function FlightsLayer() {
 
   const models = useRef<PlaneModels | null>(null)
   const paints = useMemo(
-    () => ({ air: channels(palette.v('--c-flights')), military: channels(palette.v('--c-volcanoes')), emergency: channels(palette.v('--danger')), ground: channels(palette.v('--muted')) }) as Record<string, [number, number, number]>,
+    () => ({ air: channels(palette.v('--c-flights')), military: channels(palette.v('--c-volcanoes')), emergency: channels(palette.v('--lvl-4')), ground: channels(palette.v('--muted')) }) as Record<string, [number, number, number]>,
     [palette],
   )
   const theme = useStore((s) => s.theme)
@@ -272,7 +273,10 @@ function FlightsLayer() {
 
   const planes = useMemo<LayerSpec[]>(() => {
     const height = raised ? ['get', 'up'] : 0
-    const size = (scale: number) => ['interpolate', ['linear'], ['zoom'], 2, 0.42 * scale, 5, 0.6 * scale, 8, 0.82 * scale, 12, 1.05 * scale]
+    const stands = ['any', ['==', ['get', 'tone'], 'emergency'], ['==', ['get', 'id'], selected ?? '']]
+    const calmed = (full: number, calm: number) => ['case', stands, full, calm]
+    const size = (scale: number) => ['interpolate', ['linear'], ['zoom'], 2, calmed(0.42 * scale, 0.34 * scale), 4.4, calmed(0.56 * scale, 0.43 * scale), 5.4, 0.63 * scale, 8, 0.82 * scale, 12, 1.05 * scale]
+    const strength = ['interpolate', ['linear'], ['zoom'], 4.4, ['*', ['get', 'o'], calmed(1, CALM_OPACITY)], 5.4, ['get', 'o']]
     const flat = { 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map' }
     return [
       {
@@ -309,7 +313,7 @@ function FlightsLayer() {
           'text-anchor': 'top',
           'text-optional': true,
         },
-        paint: { ...labelPaint(palette), 'icon-opacity': raised ? ['step', ['zoom'], ['get', 'o'], MODELS_FROM_ZOOM, ['case', ['get', 'solid'], 0, ['get', 'o']]] : ['get', 'o'], 'text-opacity': ['get', 'o'] },
+        paint: { ...labelPaint(palette), 'icon-opacity': raised ? [...strength, MODELS_FROM_ZOOM - 0.01, ['get', 'o'], MODELS_FROM_ZOOM, ['case', ['get', 'solid'], 0, ['get', 'o']]] : strength, 'text-opacity': ['get', 'o'] },
       },
     ] as LayerSpec[]
   }, [palette, raised, selected])
@@ -352,9 +356,9 @@ function FlightsLayer() {
     ] as LayerSpec[]
   }, [palette])
 
-  const pushPath = useMapLayer({ owner: 'flights', sourceId: 'flights-path', layers: path, visible: on, moving: true })
-  const pushTrail = useMapLayer({ owner: 'flights', sourceId: 'flights-trail', source: { lineMetrics: true }, layers: trailLayers, visible: on, moving: true })
-  const pushPlanes = useMapLayer({ owner: 'flights', sourceId: 'flights', layers: planes, visible: on, interactive: ['flights-icon'], moving: true })
+  const pushPath = useMapLayer({ owner: 'flights', sourceId: 'flights-path', layers: path, visible: on, belowCountryLabels: ['flights-route', 'flights-flown'], moving: true })
+  const pushTrail = useMapLayer({ owner: 'flights', sourceId: 'flights-trail', source: { lineMetrics: true }, layers: trailLayers, visible: on, belowCountryLabels: ['flights-trail'], moving: true })
+  const pushPlanes = useMapLayer({ owner: 'flights', sourceId: 'flights', layers: planes, visible: on, interactive: ['flights-icon'], belowCountryLabels: ['flights-shadow', 'flights-ring', 'flights-icon'], moving: true })
 
   const draw = useCallback(
     (now: number) => {
@@ -599,7 +603,7 @@ function FlightDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="flights" kind={trip ? `Flight to ${trip.to.city}` : undefined} title={nameOf(f)} subtitle={[airline, typeLabel(f.type)].filter(Boolean).join(', ') || 'Unknown aircraft'} glance={lost ? undefined : glance} />
+      <DetailHeader layer="flights" traits={{ shape: planeShape(f), tone: planeTone(f) }} kind={trip ? `Flight to ${trip.to.city}` : undefined} title={nameOf(f)} subtitle={[airline, typeLabel(f.type)].filter(Boolean).join(', ') || 'Unknown aircraft'} glance={lost ? undefined : glance} />
       {distressOf(f) && <Notice tone="danger">{distressOf(f)}.</Notice>}
       {lost && <Notice>Signal lost {formatAgo(entry.heard, now)}. {wentQuiet(f)}</Notice>}
       {trip ? <TripBlock trip={trip} flight={f} lost={lost} /> : <p className={styles.soft}>{nowText(f)}. The route of this flight is not known.</p>}
@@ -629,7 +633,7 @@ function FlightDetail({ id }: { id: string }) {
           { label: 'Climb', value: climb ? `${climb > 0 ? '+' : '−'}${formatNumber(Math.abs(climb))}` : f.ground ? 'None' : 'Level', unit: climb ? 'ft/min' : undefined },
         ]}
       />
-      {pic && <Photo src={pic.src} width={pic.width} height={pic.height} alt={`Photo of ${f.reg ?? 'this aircraft'}`} credit={<a href={pic.link} target="_blank" rel="noreferrer noopener">{pic.photographer}, Planespotters</a>} />}
+      {pic && <Photo src={pic.src} width={pic.width} height={pic.height} alt={`Photo of ${f.reg ?? 'this aircraft'}`} credit={<a href={pic.link} target="_blank" rel="noreferrer noopener">{pic.photographer}, Planespotters<NewTabNote /></a>} />}
       <Facts
         rows={[
           ['Now', nowText(f, trip)],

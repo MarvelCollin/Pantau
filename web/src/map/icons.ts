@@ -9,7 +9,7 @@ const RING = 52
 type Tone = string
 
 const tones: [Shape[], Record<string, Tone>][] = [
-  [['jet', 'heavy', 'prop', 'light', 'heli', 'dot'], { air: '--c-flights', ground: '--muted', military: '--c-volcanoes', emergency: '--danger' }],
+  [['jet', 'heavy', 'prop', 'light', 'heli', 'dot'], { air: '--c-flights', ground: '--muted', military: '--c-volcanoes', emergency: '--lvl-4' }],
   [['ship', 'dot'], { ship: '--c-ships' }],
   [['satellite'], { satellite: '--c-satellites' }],
   [['volcano'], { l1: '--lvl-1', l2: '--lvl-2', l3: '--lvl-3', l4: '--lvl-4', old: '--muted' }],

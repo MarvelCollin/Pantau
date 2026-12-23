@@ -6,7 +6,7 @@ import { dotLayers } from '../map/marks'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
 import { usePalette } from '../map/usePalette'
 import { useLayerOn } from '../state/store'
-import { CameraPlayer } from '../ui/CameraPlayer'
+import { CameraPlayer, type PlayState } from '../ui/CameraPlayer'
 import { DetailHeader, ExternalLink, Facts, Gone, Section } from '../ui/Detail'
 import { Nearby } from '../ui/Nearby'
 import { useLayerStatus } from './useLayerStatus'
@@ -92,9 +92,16 @@ function CamerasLayer() {
 
 const NEAR_KM = 50
 
+const playWords: Record<PlayState, string> = {
+  loading: 'Listed as online, connecting',
+  waiting: 'Listed as online, not playing yet',
+  playing: 'Online',
+  failed: 'Listed as online, but not answering',
+}
+
 function CameraDetail({ id }: { id: string }) {
   const { data } = useCameras()
-  const [failed, setFailed] = useState(false)
+  const [play, setPlay] = useState<PlayState>('loading')
   const c = data?.items.find((i) => i.id === id)
   if (!c) return <Gone layer="cameras" loading={data ? false : undefined} />
   const near = (data?.items ?? [])
@@ -106,11 +113,11 @@ function CameraDetail({ id }: { id: string }) {
 
   return (
     <>
-      <DetailHeader layer="cameras" title={niceName(c.name)} subtitle={[c.area, c.source].filter(Boolean).join(', ')} />
-      <CameraPlayer key={c.id} id={c.id} title={c.name} online={c.online} image={c.image} page={c.page} stream={c.stream} onFailedChange={setFailed} />
+      <DetailHeader layer="cameras" traits={{ state: c.online ? 'on' : 'off' }} title={niceName(c.name)} subtitle={[c.area, c.source].filter(Boolean).join(', ')} />
+      <CameraPlayer key={c.id} id={c.id} title={c.name} online={c.online} image={c.image} page={c.page} stream={c.stream} onStateChange={setPlay} />
       <Facts
         rows={[
-          ['Status', c.online ? (failed ? 'Listed as online, but not answering' : 'Online') : 'Offline'],
+          ['Status', c.online ? playWords[play] : 'Offline'],
           ['Run by', operators[c.source]],
           ['Location', <span className="num">{formatCoord(c.lat, c.lon)}</span>],
         ]}

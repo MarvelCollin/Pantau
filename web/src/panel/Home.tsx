@@ -4,7 +4,7 @@ import { refreshLayer } from '../layers/refresh'
 import { layerInfo, layers } from '../layers/registry'
 import { matchingView } from '../layers/views'
 import { formatAgo, plural } from '../lib/format'
-import { plainPlace } from '../lib/place'
+import { lowerSeaLand, plainPlace } from '../lib/place'
 import { useNow } from '../lib/useNow'
 import { useOnline } from '../lib/useOnline'
 import { leadFor, viewTitles } from '../now/leads'
@@ -13,11 +13,10 @@ import { useNews, type News } from '../now/useNews'
 import { useStore } from '../state/store'
 import { LayerRow } from '../ui/LayerRow'
 import { ListRow } from '../ui/ListRow'
-import { LayerMark } from '../ui/Mark'
 import { ViewChips } from '../ui/ViewChips'
 import { InView } from './InView'
 import { useOpen } from './memory'
-import { StoryRow } from './Stories'
+import { StoryRow, TopStory } from './Stories'
 import styles from './Home.module.css'
 
 const SHOWN = 4
@@ -27,14 +26,14 @@ function listing(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-function Failed({ news }: { news: News }) {
+function Failed({ failed }: { failed: News['failed'] }) {
   const enabled = useStore((s) => s.enabled)
-  const covered = news.failed.every((f) => enabled.includes(f.layer))
+  const covered = failed.every((f) => enabled.includes(f.layer))
   return (
     <div className={styles.failed} role="status">
-      <p>Cannot reach {listing(news.failed.map((f) => f.name))}. That does not mean nothing happened.</p>
+      <p>Cannot reach {listing(failed.map((f) => f.name))}. That does not mean nothing happened.</p>
       {!covered && (
-        <button type="button" onClick={() => news.failed.forEach((f) => refreshLayer(f.layer))}>
+        <button type="button" onClick={() => failed.forEach((f) => refreshLayer(f.layer))}>
           Try again
         </button>
       )}
@@ -42,8 +41,8 @@ function Failed({ news }: { news: News }) {
   )
 }
 
-function FirstStory({ news, first }: { news: News; first: Story | undefined }) {
-  if (first) return <StoryRow story={first} />
+function FirstStory({ news, failed, first }: { news: News; failed: News['failed']; first: Story | undefined }) {
+  if (first) return <TopStory story={first} />
   if (news.waiting)
     return (
       <div className={styles.waiting} role="status" aria-label="Loading the news">
@@ -51,13 +50,11 @@ function FirstStory({ news, first }: { news: News; first: Story | undefined }) {
         <span className="skeleton" />
       </div>
     )
-  if (news.failed.length > 0) return <Failed news={news} />
+  if (failed.length > 0) return <Failed failed={failed} />
   const { latest } = news
   if (!latest) return <p className={styles.calm}>No warnings right now.</p>
   return (
-    <StoryRow
-      story={{ key: 'calm', layer: 'quakes', id: latest.id, weight: 0, title: 'No warnings right now', sub: `Last quake ${formatAgo(latest.time)}, ${plainPlace(latest.place)}`, figure: latest.mag.toFixed(1), tone: 'var(--muted)' }}
-    />
+    <TopStory story={{ key: 'calm', layer: 'quakes', id: latest.id, weight: 0, title: 'No warnings right now', sub: `Last quake M ${latest.mag.toFixed(1)}, ${formatAgo(latest.time)}, ${lowerSeaLand(plainPlace(latest.place))}` }} />
   )
 }
 
@@ -74,6 +71,7 @@ export function Home() {
   const [, setListed] = useOpen('view')
   const ordered = view && view !== 'overview' ? storiesFor(news.stories, enabled) : news.stories
   const lead = view && (view === 'fire' || ordered.length === 0) ? leadFor(view, status, online, now) : undefined
+  const failed = view === 'overview' ? news.failed : news.failed.filter((f) => enabled.includes(f.layer))
   const other = news.stories.filter((s) => !ordered.includes(s))
   const own = lead ? ordered : ordered.slice(1)
   const rest = [...own, ...other]
@@ -100,14 +98,14 @@ export function Home() {
             {viewTitles[view ?? 'overview']}
           </h2>
           {lead ? (
-            <ListRow mark={<LayerMark id={lead.layer} size={30} />} title={lead.title} sub={lead.sub} onClick={lead.lists ? listInView : undefined} end={lead.lists && <CaretRight size={16} weight="bold" aria-hidden="true" />} />
+            <ListRow big title={lead.title} sub={lead.sub} onClick={lead.lists ? listInView : undefined} end={lead.lists && <CaretRight size={16} weight="bold" aria-hidden="true" />} />
           ) : plain ? (
             <div className={styles.waiting} role="status" aria-label="Loading">
               <span className="skeleton" />
               <span className="skeleton" />
             </div>
           ) : (
-            <FirstStory news={news} first={ordered[0]} />
+            <FirstStory news={news} failed={failed} first={ordered[0]} />
           )}
         </section>
       </div>
@@ -126,7 +124,7 @@ export function Home() {
           {all ? 'Show less' : other.length === rest.length ? `Show ${plural(rest.length, 'story', 'stories')} from elsewhere` : `Show ${rest.length - short} more`}
         </button>
       )}
-      {news.failed.length > 0 && (ordered.length > 0 || lead) && <Failed news={news} />}
+      {failed.length > 0 && (ordered.length > 0 || lead) && <Failed failed={failed} />}
       <section aria-labelledby="map-title" className={styles.block}>
         <h2 id="map-title" className={styles.heading}>
           On the map
@@ -136,7 +134,7 @@ export function Home() {
           {layers
             .filter((l) => enabled.includes(l.id))
             .map((l) => (
-              <LayerRow key={l.id} info={layerInfo(l.id)} quiet={news.failed.some((f) => f.layer === l.id)} />
+              <LayerRow key={l.id} info={layerInfo(l.id)} quiet={failed.some((f) => f.layer === l.id)} />
             ))}
         </ul>
         <button type="button" className={styles.link} onClick={() => open('layers')}>

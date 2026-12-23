@@ -1,6 +1,10 @@
 export const AWAY_ZOOM = 4.5
+export const ENOUGH_SHARE = 0.7
 
 const COUNTRY = { west: 91, east: 145, south: -14, north: 9 }
+const LAND = { west: 95, east: 141, south: -11, north: 6 }
+const COLUMNS = 12
+const ROWS = 5
 const FENCE = { west: 80, east: 155, south: -25, north: 25 }
 const WIDE_ZOOM = 3
 const FREE_ZOOM = 5
@@ -43,6 +47,17 @@ function fenceAt(zoom: number, roams: boolean): Box {
 
 export function isStrayed([lon, lat]: [number, number]): boolean {
   return !inside([wrapped(lon), lat], COUNTRY)
+}
+
+export function shareShown(shows: (at: [number, number]) => boolean): number {
+  let shown = 0
+  for (let column = 0; column < COLUMNS; column++)
+    for (let row = 0; row < ROWS; row++) {
+      const lon = LAND.west + ((column + 0.5) / COLUMNS) * (LAND.east - LAND.west)
+      const lat = LAND.south + ((row + 0.5) / ROWS) * (LAND.north - LAND.south)
+      if (shows([lon, lat])) shown++
+    }
+  return shown / (COLUMNS * ROWS)
 }
 
 export function fenced([lon, lat]: [number, number], zoom: number, roams = false): [number, number] | undefined {

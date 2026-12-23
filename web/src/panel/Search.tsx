@@ -8,7 +8,7 @@ import { getEnvelope, getJson } from '../lib/api'
 import { queryClient } from '../lib/query'
 import { INDONESIA, camera, type LonLat } from '../map/camera'
 import { useStore } from '../state/store'
-import { LayerMark } from '../ui/Mark'
+import { LayerMark, Mark } from '../ui/Mark'
 import { flightFeed, geoResults, localResults, missingFlight, viewLayers, type GeoHit, type Result } from './results'
 import { spokenFlight } from './understand'
 import styles from './Search.module.css'
@@ -265,7 +265,7 @@ export function SearchResults({ search }: { search: SearchState }) {
             onClick={() => search.finish(r)}
             onPointerMove={() => search.setActive(i)}
           >
-            <span className={styles.mark}>{r.layer ? <LayerMark id={r.layer} size={26} /> : <MapPin size={24} weight="fill" aria-hidden="true" />}</span>
+            <span className={styles.mark}>{r.look ? <Mark {...r.look} size={26} /> : r.layer ? <LayerMark id={r.layer} size={26} /> : <MapPin size={24} weight="fill" aria-hidden="true" />}</span>
             <span className={styles.text}>
               <span className={styles.label}>{r.label}</span>
               <span className={styles.hint}>{r.hint}</span>

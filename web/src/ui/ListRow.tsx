@@ -6,10 +6,11 @@ interface Props {
   title: ReactNode
   sub?: ReactNode
   end?: ReactNode
+  big?: boolean
   onClick?: () => void
 }
 
-export function ListRow({ mark, title, sub, end, onClick }: Props) {
+export function ListRow({ mark, title, sub, end, big, onClick }: Props) {
   const parts = (
     <>
       {mark && <span className={styles.mark}>{mark}</span>}
@@ -20,9 +21,9 @@ export function ListRow({ mark, title, sub, end, onClick }: Props) {
       {end && <span className={styles.end}>{end}</span>}
     </>
   )
-  if (!onClick) return <div className={styles.row}>{parts}</div>
+  if (!onClick) return <div className={styles.row} data-big={big}>{parts}</div>
   return (
-    <button type="button" className={styles.row} data-row={typeof title === 'string' ? title : undefined} onClick={onClick}>
+    <button type="button" className={styles.row} data-big={big} data-row={typeof title === 'string' ? title : undefined} onClick={onClick}>
       {parts}
     </button>
   )

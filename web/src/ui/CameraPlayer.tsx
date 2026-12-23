@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getEnvelope } from '../lib/api'
 import { queryClient } from '../lib/query'
+import { NewTabNote } from './Detail'
+import { playStateFrom, subscriptions, withEvents, type PlayState } from './youtube'
 import styles from './CameraPlayer.module.css'
+
+export type { PlayState }
 
 interface Stream {
   kind: 'hls' | 'youtube' | 'image' | 'page'
@@ -10,10 +14,45 @@ interface Stream {
 }
 
 const GIVE_UP_MS = 20_000
+const PRESS_PLAY_MS = 6000
 
-type PlayState = 'loading' | 'playing' | 'failed'
+type SetPlay = Dispatch<SetStateAction<PlayState>>
 
-function HlsVideo({ url, title, onState }: { url: string; title: string; onState: (s: PlayState) => void }) {
+function YoutubeVideo({ url, title, visible, onState }: { url: string; title: string; visible: boolean; onState: SetPlay }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const id = useId()
+  const src = withEvents(url, location.origin)
+
+  useEffect(() => {
+    let patience = 0
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frame.current?.contentWindow) return
+      const next = playStateFrom(event.data)
+      if (next === 'ready') patience = window.setTimeout(() => onState((s) => (s === 'loading' ? 'waiting' : s)), PRESS_PLAY_MS)
+      else if (next) onState(next)
+    }
+    window.addEventListener('message', onMessage)
+    return () => {
+      clearTimeout(patience)
+      window.removeEventListener('message', onMessage)
+    }
+  }, [src, onState])
+
+  return (
+    <iframe
+      ref={frame}
+      className={styles.media}
+      data-ready={visible}
+      src={src}
+      title={title}
+      allow="autoplay; encrypted-media; picture-in-picture"
+      referrerPolicy="strict-origin-when-cross-origin"
+      onLoad={() => subscriptions(id).forEach((message) => frame.current?.contentWindow?.postMessage(message, new URL(src).origin))}
+    />
+  )
+}
+
+function HlsVideo({ url, title, controls, onState }: { url: string; title: string; controls: boolean; onState: SetPlay }) {
   const video = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -61,7 +100,7 @@ function HlsVideo({ url, title, onState }: { url: string; title: string; onState
     }
   }, [url, onState])
 
-  return <video ref={video} className={styles.media} muted playsInline autoPlay controls aria-label={title} />
+  return <video ref={video} className={styles.media} muted playsInline autoPlay controls={controls} aria-label={title} />
 }
 
 interface Props {
@@ -71,10 +110,10 @@ interface Props {
   image?: string
   page?: string
   stream?: string
-  onFailedChange?: (failed: boolean) => void
+  onStateChange?: (state: PlayState) => void
 }
 
-function Player({ id, title, online, image, page, stream: direct, onFailedChange, onRetry }: Props & { onRetry: () => void }) {
+function Player({ id, title, online, image, page, stream: direct, onStateChange, onRetry }: Props & { onRetry: () => void }) {
   const [state, setState] = useState<PlayState>('loading')
   const { data, isError } = useQuery({
     queryKey: ['stream', id],
@@ -100,7 +139,7 @@ function Player({ id, title, online, image, page, stream: direct, onFailedChange
   const failed = (isError && !data) || state === 'failed' || stream?.kind === 'page'
   const ready = state === 'playing'
 
-  useEffect(() => onFailedChange?.(failed), [failed, onFailedChange])
+  useEffect(() => onStateChange?.(failed ? 'failed' : state), [failed, state, onStateChange])
 
   if (!online || failed)
     return (
@@ -114,6 +153,7 @@ function Player({ id, title, online, image, page, stream: direct, onFailedChange
         {!online && page && (
           <a href={page} target="_blank" rel="noreferrer noopener">
             Look on the operator page
+            <NewTabNote />
           </a>
         )}
       </div>
@@ -126,23 +166,16 @@ function Player({ id, title, online, image, page, stream: direct, onFailedChange
           <img className={styles.media} data-ready={ready} src={stream.url} alt={`Latest picture from ${title}`} width={640} height={360} onLoad={() => setState('playing')} onError={() => setState('failed')} />
         )}
         {stream?.kind === 'youtube' && (
-          <iframe
-            className={styles.media}
-            data-ready={ready}
-            src={stream.url}
-            title={`Live video from ${title}`}
-            allow="autoplay; encrypted-media; picture-in-picture"
-            referrerPolicy="strict-origin-when-cross-origin"
-            onLoad={() => setState('playing')}
-          />
+          <YoutubeVideo url={stream.url} title={`Video from ${title}`} visible={ready || state === 'waiting'} onState={setState} />
         )}
-        {stream?.kind === 'hls' && <HlsVideo url={stream.url} title={`Live video from ${title}`} onState={setState} />}
-        {!ready && (
+        {stream?.kind === 'hls' && <HlsVideo url={stream.url} title={`Live video from ${title}`} controls={ready} onState={setState} />}
+        {state === 'loading' && (
           <span className={styles.connecting} role="status">
             Connecting to the camera
           </span>
         )}
       </div>
+      {state === 'waiting' && <figcaption className={styles.caption}>The video has not started. Press play if you see a button.</figcaption>}
       {ready && <figcaption className={styles.caption}>{stream?.kind === 'image' ? 'Picture, a few minutes old at most' : 'Live video, without sound'}</figcaption>}
     </figure>
   )

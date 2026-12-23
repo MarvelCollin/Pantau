@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fenced, isBehindGlobe, isStrayed } from './region.ts'
+import { ENOUGH_SHARE, fenced, isBehindGlobe, isStrayed, shareShown } from './region.ts'
 
 test('the country button shows once the centre leaves Indonesia', () => {
   assert.equal(isStrayed([118, -2.5]), false)
@@ -41,4 +41,11 @@ test('a place on the other side of the globe is behind it', () => {
   assert.equal(isBehindGlobe([118, -2.5], [106.8, -6.2], 4.1, 1350), false)
   assert.equal(isBehindGlobe([179.9, 0], [-179.9, 0], 4.1, 1350), false)
   assert.equal(isBehindGlobe([112.9, -8.1], [113.2, -8], 12.6, 1266), false)
+})
+
+test('the share of the country on the screen is counted by area', () => {
+  assert.equal(shareShown(() => true), 1)
+  assert.equal(shareShown(([lon]) => lon < 118), 0.5)
+  assert.ok(shareShown(([lon]) => lon > 104) > ENOUGH_SHARE)
+  assert.ok(shareShown(([lon]) => lon > 112) < ENOUGH_SHARE)
 })

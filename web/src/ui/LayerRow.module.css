@@ -23,6 +23,13 @@
   }
 }
 
+.mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+}
+
 .text {
   flex: 1;
   min-width: 0;
@@ -35,6 +42,7 @@
 }
 
 .status {
+  text-wrap: pretty;
   font-size: var(--text-sm);
   color: var(--muted);
 }
@@ -45,12 +53,12 @@
 }
 
 .legend {
-  padding: 0 0 var(--s2) 40px;
+  padding: 0 0 var(--s2) 44px;
 }
 
 .retry {
   min-height: 44px;
-  margin: -4px 0 var(--s1) 40px;
+  margin: -4px 0 var(--s1) 44px;
   padding: 0 var(--s3) 0 0;
   border: 0;
   background: none;

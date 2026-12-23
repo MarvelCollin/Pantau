@@ -28,7 +28,7 @@ export function ViewChips() {
   }
 
   return (
-    <div ref={row} className={styles.chips} role="group" aria-label="What the map shows">
+    <div ref={row} className={styles.chips} role="group" aria-label="What the map shows" onFocus={(e) => e.target.scrollIntoView({ inline: 'nearest', block: 'nearest' })}>
       {views.map((v) => (
         <button key={v.id} type="button" className={styles.chip} aria-pressed={current === v.id} onClick={() => pick(v.id, v.layers)}>
           {v.glyph === 'overview' ? <GlobeHemisphereEast size={18} weight="fill" aria-hidden="true" /> : <LayerMark id={v.glyph} size={18} />}

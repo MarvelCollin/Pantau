@@ -2,7 +2,7 @@
   pointer-events: auto;
   width: min(430px, 100%);
   padding: 6px var(--s3) 6px 6px;
-  border-radius: var(--r-lg);
+  border-radius: var(--r-sm);
   background: var(--panel);
   box-shadow: var(--float);
 }
@@ -82,8 +82,8 @@
 .middle input {
   display: block;
   width: 100%;
-  height: 34px;
-  margin: -4px 0;
+  height: 44px;
+  margin: -9px 0;
   background: none;
   appearance: none;
   cursor: pointer;
@@ -92,13 +92,13 @@
 .middle input::-webkit-slider-runnable-track {
   height: 5px;
   border-radius: 3px;
-  background: linear-gradient(90deg, var(--brand) var(--share), var(--panel-press) var(--share));
+  background: linear-gradient(90deg, var(--brand) var(--share), var(--control) var(--share));
 }
 
 .middle input::-moz-range-track {
   height: 5px;
   border-radius: 3px;
-  background: linear-gradient(90deg, var(--brand) var(--share), var(--panel-press) var(--share));
+  background: linear-gradient(90deg, var(--brand) var(--share), var(--control) var(--share));
 }
 
 .middle input::-webkit-slider-thumb {
@@ -119,6 +119,47 @@
   border-radius: 50%;
   background: var(--brand);
   box-shadow: 0 0 0 1px var(--control);
+}
+
+@media (forced-colors: active) {
+  .bar {
+    border: 1px solid CanvasText;
+  }
+
+  .middle input::-webkit-slider-runnable-track {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+
+  .middle input::-moz-range-track {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+
+  .middle input::-webkit-slider-thumb {
+    forced-color-adjust: none;
+    border-color: Canvas;
+    background: Highlight;
+  }
+
+  .middle input::-moz-range-thumb {
+    forced-color-adjust: none;
+    border-color: Canvas;
+    background: Highlight;
+  }
+
+  .tabs button[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+@media (max-height: 340px) {
+  :root[data-shell='sheet'] .credit,
+  :root[data-shell='sheet'] .tabs {
+    display: none;
+  }
 }
 
 .credit {

@@ -132,7 +132,7 @@ function airStory(stations: AirStation[]): Story[] {
       title: `Air is ${airWords[worst.category] ?? 'bad'} in ${niceName(worst.city)}`,
       sub: bad.length > 1 ? `${bad.length - 1} more over the limit in Indonesia` : `${worst.province ? niceName(worst.province) : 'Indonesia'}, the only station over the limit`,
       figure: worst.ispu > ISPU_TOP ? '500+' : String(worst.ispu),
-      tone: worst.ispu > 200 ? 'var(--lvl-4)' : 'var(--lvl-3)',
+      tone: worst.ispu > 200 ? 'var(--lvl-4)' : 'var(--lvl-3-text)',
     },
   ]
 }
@@ -186,7 +186,7 @@ function emergencyStories(flights: Flight[]): Story[] {
     weight: 120,
     title: `Emergency signal from ${f.callsign ?? f.reg ?? 'an aircraft'}`,
     sub: distressOf(f) ?? 'Squawk 7700',
-    tone: 'var(--danger)',
+    tone: 'var(--lvl-4)',
   }))
 }
 
@@ -201,6 +201,11 @@ function spread(stories: Story[]): Story[] {
     })
     .sort((a, b) => b.order - a.order)
     .map(({ story }) => story)
+}
+
+export function headlineOf({ layer, figure, title, sub, weight }: Story): Pick<Story, 'title' | 'sub'> {
+  if (!figure || weight >= URGENT) return { title, sub }
+  return layer === 'air' ? { title, sub: `ISPU ${figure}, ${sub}` } : { title: `M ${figure}, ${title}`, sub }
 }
 
 export function storiesFor(stories: Story[], layers: LayerId[]): Story[] {

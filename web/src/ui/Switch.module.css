@@ -33,3 +33,27 @@
   transform: translateX(16px) scale(1.25);
   background: var(--on-brand);
 }
+
+@media (forced-colors: active) {
+  .track,
+  .thumb {
+    forced-color-adjust: none;
+  }
+
+  .track {
+    border-color: ButtonText;
+  }
+
+  .thumb {
+    background: ButtonText;
+  }
+
+  .track[data-on='true'] {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .track[data-on='true'] .thumb {
+    background: HighlightText;
+  }
+}

@@ -1,14 +1,14 @@
 import type { EaseToOptions, LngLatBoundsLike, Map as MapLibre } from 'maplibre-gl'
 import { prefersReducedMotion } from '../lib/motion'
 import { turnBetween } from '../motion/tracker'
-import { fenced, isBehindGlobe, isStrayed } from './region'
+import { fenced, isBehindGlobe, isStrayed, shareShown } from './region'
 import { isRevealed, noInsets, openCentre, type Insets } from './viewport'
 
 export type LonLat = [number, number]
 
 export const INDONESIA: [LonLat, LonLat] = [
   [94.6, -11.4],
-  [141.4, 6.4],
+  [143.5, 6.4],
 ]
 
 interface Move extends EaseToOptions {
@@ -294,12 +294,16 @@ class CameraController {
     this.run({ center: target }, 520)
   }
 
-  shows(target: LonLat): boolean {
+  get countryShare(): number {
+    return shareShown((at) => this.shows(at, 0))
+  }
+
+  shows(target: LonLat, margin = REVEAL_MARGIN): boolean {
     const map = this.map
     if (!map) return false
     const { lng, lat } = map.getCenter()
     if (isBehindGlobe([lng, lat], target, map.getZoom(), this.distance)) return false
-    return isRevealed(map.project(target), this.size(), this.insets, REVEAL_MARGIN)
+    return isRevealed(map.project(target), this.size(), this.insets, margin)
   }
 
   get stand(): LonLat | null {
@@ -436,7 +440,7 @@ class CameraController {
     this.staged = true
   }
 
-  orbit(target: LonLat, zoom: number, onEnd: () => void) {
+  orbit(target: LonLat, zoom: number, { onTilt, onEnd }: { onTilt: () => void; onEnd: () => void }) {
     const map = this.map
     if (!map) return
     const calm = prefersReducedMotion()
@@ -456,6 +460,7 @@ class CameraController {
       if (startsAt === Infinity) {
         if (now < arrivedAt || (!this.heightsReady() && now < arrivedAt + HEIGHTS_WAIT_MS)) return
         this.ease({ center: target, zoom, pitch: ORBIT_PITCH, bearing: map.getBearing() + 25 }, ORBIT_TILT_MS)
+        onTilt()
         startsAt = last = now + ORBIT_TILT_MS
         if (!calm) return
         cancelAnimationFrame(this.orbitFrame)

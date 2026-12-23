@@ -32,7 +32,9 @@ export function LayerRow({ info, quiet }: { info: LayerInfo; quiet?: boolean }) 
         onPointerEnter={() => !on && prefetchLayer(info.id)}
         onFocus={() => !on && prefetchLayer(info.id)}
       >
-        <LayerMark id={info.id} size={28} />
+        <span className={styles.mark}>
+          <LayerMark id={info.id} size={28} />
+        </span>
         <span className={styles.text}>
           <span className={styles.label}>{info.label}</span>
           <span id={id} className={styles.status} data-trouble={trouble}>

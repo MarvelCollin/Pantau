@@ -1,12 +1,14 @@
-import { aircraft, servesAirport, type Flight, type RouteAirport } from '../layers/aircraft'
+import { aircraft, planeShape, planeTone, servesAirport, type Flight, type RouteAirport } from '../layers/aircraft'
 import { plainPlace } from '../lib/place'
 import { AIRLINES, airlineName, flightNumber } from '../layers/airlines'
 import type { Camera } from '../layers/cameras'
-import type { Quake } from '../layers/quakes'
+import { lookOf, type Look } from '../layers/looks'
+import { quakeTraits, type Quake } from '../layers/quakes'
 import { layerInfo, layers, type LayerId } from '../layers/registry'
 import { reportNames, type Report } from '../layers/reports'
 import { satelliteName } from '../layers/satelliteList'
 import type { Ship } from '../layers/ships'
+import { shipTraits } from '../layers/shipState'
 import { viewFor } from '../layers/views'
 import type { Volcano } from '../layers/volcanoes'
 import type { Envelope } from '../lib/api'
@@ -28,6 +30,7 @@ export type Target =
 export interface Result {
   key: string
   layer: LayerId | null
+  look?: Look
   label: string
   hint: string
   score: number
@@ -124,7 +127,7 @@ function namedResults(q: string): Result[] {
 function volcanoResults(q: string): Result[] {
   return cached<Volcano>('volcanoes').flatMap((v) => {
     const score = bestScore(q, [v.name, `gunung ${v.name}`, `mount ${v.name}`, `mt ${v.name}`, `gn ${v.name}`])
-    return score ? [{ key: `volcano-${v.code}`, layer: 'volcanoes' as const, label: v.name, hint: `Volcano, level ${v.level} of 4, ${plainPlace(v.province)}`, score: score + 4, target: { kind: 'item' as const, layer: 'volcanoes' as const, id: v.code } }] : []
+    return score ? [{ key: `volcano-${v.code}`, layer: 'volcanoes' as const, look: lookOf('volcanoes', { level: v.level }), label: v.name, hint: `Volcano, level ${v.level} of 4, ${plainPlace(v.province)}`, score: score + 4, target: { kind: 'item' as const, layer: 'volcanoes' as const, id: v.code } }] : []
   })
 }
 
@@ -133,7 +136,7 @@ function quakeResults(q: string): Result[] {
   return cached<Quake>('quakes').flatMap((e) => {
     const mag = e.mag.toFixed(1)
     const score = magnitude ? (mag.startsWith(magnitude) ? 80 : 0) : bestScore(q, [e.place, e.felt]) * 0.7
-    return score ? [{ key: `quake-${e.id}`, layer: 'quakes' as const, label: `M ${mag}, ${plainPlace(e.place)}`, hint: `Earthquake, ${formatAgo(e.time)}`, score, target: { kind: 'item' as const, layer: 'quakes' as const, id: e.id } }] : []
+    return score ? [{ key: `quake-${e.id}`, layer: 'quakes' as const, look: lookOf('quakes', quakeTraits(e)), label: `M ${mag}, ${plainPlace(e.place)}`, hint: `Earthquake, ${formatAgo(e.time)}`, score, target: { kind: 'item' as const, layer: 'quakes' as const, id: e.id } }] : []
   })
 }
 
@@ -141,7 +144,7 @@ function cameraResults(q: string): Result[] {
   return cached<Camera>('cameras').flatMap((c) => {
     const score = Math.max(matchScore(q, c.name), matchScore(q, c.area) * 0.7) * (c.online ? 0.95 : 0.6)
     return score
-      ? [{ key: `camera-${c.id}`, layer: 'cameras' as const, label: niceName(c.name), hint: `Road camera, ${c.area ?? c.source}${c.online ? '' : ', offline'}`, score, target: { kind: 'item' as const, layer: 'cameras' as const, id: c.id } }]
+      ? [{ key: `camera-${c.id}`, layer: 'cameras' as const, look: lookOf('cameras', { state: c.online ? 'on' : 'off' }), label: niceName(c.name), hint: `Road camera, ${c.area ?? c.source}${c.online ? '' : ', offline'}`, score, target: { kind: 'item' as const, layer: 'cameras' as const, id: c.id } }]
       : []
   })
 }
@@ -150,14 +153,14 @@ function reportResults(q: string): Result[] {
   return cached<Report>('reports').flatMap((r) => {
     const name = reportNames[r.type] ?? r.type
     const score = Math.max(matchScore(q, r.city), matchScore(q, r.city ? `${name} ${r.city}` : undefined)) * 0.75
-    return score ? [{ key: `report-${r.id}`, layer: 'reports' as const, label: `${name} in ${niceName(r.city ?? '')}`, hint: `Citizen report, ${formatAgo(r.time)}`, score, target: { kind: 'item' as const, layer: 'reports' as const, id: r.id } }] : []
+    return score ? [{ key: `report-${r.id}`, layer: 'reports' as const, look: lookOf('reports', { type: r.type }), label: `${name} in ${niceName(r.city ?? '')}`, hint: `Citizen report, ${formatAgo(r.time)}`, score, target: { kind: 'item' as const, layer: 'reports' as const, id: r.id } }] : []
   })
 }
 
 function shipResults(q: string): Result[] {
   return cached<Ship>('ships').flatMap((s) => {
     const score = Math.max(matchScore(q, s.name), String(s.mmsi) === q.trim() ? 100 : 0) * 0.9
-    return score ? [{ key: `ship-${s.mmsi}`, layer: 'ships' as const, label: s.name?.trim() || `Ship ${s.mmsi}`, hint: 'Ship', score, target: { kind: 'item' as const, layer: 'ships' as const, id: String(s.mmsi) } }] : []
+    return score ? [{ key: `ship-${s.mmsi}`, layer: 'ships' as const, look: lookOf('ships', shipTraits(s)), label: s.name?.trim() || `Ship ${s.mmsi}`, hint: 'Ship', score, target: { kind: 'item' as const, layer: 'ships' as const, id: String(s.mmsi) } }] : []
   })
 }
 
@@ -221,7 +224,7 @@ function routeResults(q: string): Result[] {
     const planes = flights
       .filter((f) => f.route && sameCity(f.route.from, from) && sameCity(f.route.to, to))
       .slice(0, PER_KIND)
-      .map((f): Result => ({ key: `flight-${f.hex}`, layer: 'flights', label: [flightNumber(f.callsign) ?? f.callsign ?? f.hex.toUpperCase(), routeText(f)].join(', '), hint: (f.callsign && airlineName(f.callsign)) || 'Aircraft', score: 99, target: { kind: 'item', layer: 'flights', id: f.hex } }))
+      .map((f): Result => ({ key: `flight-${f.hex}`, layer: 'flights', look: planeLook(f), label: [flightNumber(f.callsign) ?? f.callsign ?? f.hex.toUpperCase(), routeText(f)].join(', '), hint: (f.callsign && airlineName(f.callsign)) || 'Aircraft', score: 99, target: { kind: 'item', layer: 'flights', id: f.hex } }))
     return [...planes, airportResult(to, flights, 97), airportResult(from, flights, 96)]
   }
   return []
@@ -245,7 +248,7 @@ function flightResults(q: string): Result[] {
     const exact = codes.some((c) => c === compact) || (!!number && spoken.includes(number))
     const start = compact.length >= 2 && codes.slice(0, 3).some((c) => c?.startsWith(compact))
     const score = exact ? 100 : carrier && compact.length === 2 && number?.toLowerCase().startsWith(compact) ? 98 : start ? 84 : matchScore(q, airline) * 0.8
-    if (score) out.push({ key: `flight-${f.hex}`, layer: 'flights', label: [number ?? f.callsign ?? f.reg ?? f.hex.toUpperCase(), routeText(f)].filter(Boolean).join(', '), hint: airline ?? 'Aircraft', score, target: { kind: 'item', layer: 'flights', id: f.hex } })
+    if (score) out.push({ key: `flight-${f.hex}`, layer: 'flights', look: planeLook(f), label: [number ?? f.callsign ?? f.reg ?? f.hex.toUpperCase(), routeText(f)].filter(Boolean).join(', '), hint: airline ?? 'Aircraft', score, target: { kind: 'item', layer: 'flights', id: f.hex } })
   }
   for (const [iata, code, city, name, lon, lat] of homeAirports) {
     if ([...airports.values()].some((a) => a.airport.iata === iata)) continue
@@ -261,6 +264,10 @@ function flightResults(q: string): Result[] {
       if (score >= 80) out.push({ key: `airline-${a.iata}`, layer: 'flights', label: a.name, hint: noFlights[flightFeed()], score: score * 0.8, target: { kind: 'layer', layer: 'flights' } })
     }
   return out
+}
+
+function planeLook(f: Flight): Look {
+  return lookOf('flights', { shape: planeShape(f), tone: planeTone(f) })
 }
 
 function routeText(f: Flight): string {

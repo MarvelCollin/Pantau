@@ -115,7 +115,7 @@ function PostDetail({ post, reports }: { post: CrewPost; reports: CrewReport[] }
 
   return (
     <>
-      <DetailHeader layer="firecrews" kind="Fire crew post" title={post.name} subtitle="Manggala Agni, the fire brigade of the Ministry of Forestry" />
+      <DetailHeader layer="firecrews" traits={{ kind: 'post' }} kind="Fire crew post" title={post.name} subtitle="Manggala Agni, the fire brigade of the Ministry of Forestry" />
       <StaleNote layer="firecrews" />
       {nearby.length > 0 ? <Lead value={nearby.length} unit={nearby.length === 1 ? 'report' : 'reports'} label={`within ${REACH_KM} km in the past 30 days`} /> : <Prose>No field reports within {REACH_KM} km in the past 30 days.</Prose>}
       <Nearby title="Latest work nearby" layer="firecrews" items={nearby.slice(0, 5).map((r) => ({ id: r.id, label: placeParts(r.place).slice(0, 2).join(', '), sub: `${kindNames[r.kind]}, ${formatDay(r.date)}` }))} />
@@ -135,7 +135,7 @@ function ReportDetail({ report: r }: { report: CrewReport }) {
   const [village, ...around] = placeParts(r.place)
   return (
     <>
-      <DetailHeader layer="firecrews" kind={kindNames[r.kind]} title={village} subtitle={[formatDay(r.date), ...around].join(', ')} />
+      <DetailHeader layer="firecrews" traits={{ kind: r.kind }} kind={kindNames[r.kind]} title={village} subtitle={[formatDay(r.date), ...around].join(', ')} />
       <StaleNote layer="firecrews" />
       {r.extinguishedHa !== undefined && <Lead value={hectares(r.extinguishedHa)} label={r.burnedHa !== undefined ? `put out, of ${hectares(r.burnedHa)} burned` : 'put out'} />}
       {r.note && <Prose lang="id">{r.note}</Prose>}

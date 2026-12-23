@@ -20,11 +20,15 @@ const POINTS: Record<string, string> = {
 export function plainPlace(name: string | undefined): string {
   if (!name) return ''
   return name
-    .replace(/\b(provinsi|propinsi|kotamadya|kota madya)\s+/gi, '')
+    .replace(/\b(provinsi|propinsi|kecamatan|kelurahan|kotamadya|kota madya)\s+/gi, '')
     .replace(/\bdaerah tingkat i{1,2}\s+/gi, '')
     .replace(/\bKab\.\s+/g, '')
     .replace(/(\d km) ([NSEW]{1,3}) of/, (whole, km: string, point: string) => (POINTS[point] ? `${km} ${POINTS[point]} of` : whole))
     .trim()
+}
+
+export function lowerSeaLand(text: string): string {
+  return text.replace(/^(At sea|On land)\b/, (lead) => lead.toLowerCase())
 }
 
 let regions: Intl.DisplayNames | undefined
