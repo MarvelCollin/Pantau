@@ -38,3 +38,15 @@ test('removing the shown track hands over to the other one and a refresh keeps t
   assert.equal(useTimeline.getState().playing, false)
   assert.equal(useTimeline.getState().positions.smoke, undefined)
 })
+
+test('a new forecast keeps the hour the user chose, not its place in the row', () => {
+  const { setTrack, seek } = useTimeline.getState()
+  const smoke = { ...track, smooth: true }
+  setTrack('smoke', smoke)
+  seek('smoke', 1.5)
+  setTrack('smoke', { ...smoke, times: [600, 1200, 1800] })
+  assert.equal(useTimeline.getState().positions.smoke, 0.5)
+  setTrack('smoke', { ...smoke, times: [1800, 2400] })
+  assert.equal(useTimeline.getState().positions.smoke, 0)
+  setTrack('smoke', null)
+})

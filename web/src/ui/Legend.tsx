@@ -1,4 +1,5 @@
 import { airCategories } from '../layers/air'
+import { smokeAirMissing } from '../layers/missing'
 import type { LayerId } from '../layers/registry'
 import type { Shape } from '../map/shapes'
 import { useStore } from '../state/store'
@@ -51,7 +52,7 @@ const legends: Partial<Record<LayerId, Item[]>> = {
     { shape: 'dot', color: 'var(--lvl-4)', label: 'Very likely fire', size: 20 },
     { shape: 'dot', color: 'var(--lvl-3)', label: 'Likely', size: 17 },
     { shape: 'dot', color: 'var(--lvl-2)', label: 'Unsure', size: 14 },
-    { shape: 'dot', color: 'var(--muted)', label: 'Volcano heat', size: 14 },
+    { shape: 'dot', color: 'var(--muted)', label: 'Volcano or industrial heat', size: 14 },
   ],
   smoke: [
     { shape: 'dot', color: 'var(--lvl-4)', label: 'Large fire area', size: 34 },
@@ -69,7 +70,7 @@ const legends: Partial<Record<LayerId, Item[]>> = {
     { shape: 'cloud', color: c('reports'), label: 'Haze' },
     { shape: 'wind', color: c('reports'), label: 'Wind' },
     { shape: 'volcano', color: c('reports'), label: 'Volcano' },
-    { shape: 'quake', color: c('reports'), label: 'Quake damage' },
+    { shape: 'quake', color: c('reports'), label: 'Earthquake' },
   ],
   air: Object.values(airCategories).map((a) => ({ shape: 'tile' as const, color: `var(${a.color})`, label: a.en, size: 18 })),
   cameras: [
@@ -95,6 +96,7 @@ function Swatch({ item }: { item: Item }) {
 
 export function Legend({ id, label }: { id: LayerId; label: string }) {
   const estimated = useStore((s) => !!s.status.weather?.note?.includes('satellite'))
+  const clear = useStore((s) => smokeAirMissing(s.status.smoke?.missing))
   if (id === 'weather')
     return (
       <div className={styles.rains} role="img" aria-label="Rain key. Radar runs from blue for light rain to red for heavy rain. The fainter satellite estimate runs from green to red.">
@@ -108,7 +110,7 @@ export function Legend({ id, label }: { id: LayerId; label: string }) {
         ))}
       </div>
     )
-  const items = legends[id]
+  const items = legends[id]?.filter((item) => item.shape !== 'haze' || !clear)
   if (!items) return null
   return (
     <ul className={styles.legend} aria-label={`${label}, what the marks mean`}>

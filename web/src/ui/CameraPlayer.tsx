@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getEnvelope } from '../lib/api'
+import { queryClient } from '../lib/query'
 import styles from './CameraPlayer.module.css'
 
 interface Stream {
@@ -31,18 +32,22 @@ function HlsVideo({ url, title, onState }: { url: string; title: string; onState
       el.src = url
       el.play().catch(() => undefined)
     } else {
-      import('hls.js/dist/hls.light.mjs').then(({ default: Hls }) => {
-        if (destroyed) return
-        if (!Hls.isSupported()) return failed()
-        const hls = new Hls({ lowLatencyMode: true, maxBufferLength: 10, backBufferLength: 0 })
-        hls.on(Hls.Events.ERROR, (_e, data) => {
-          if (data.fatal) failed()
+      import('hls.js/dist/hls.light.mjs')
+        .then(({ default: Hls }) => {
+          if (destroyed) return
+          if (!Hls.isSupported()) return failed()
+          const hls = new Hls({ lowLatencyMode: true, maxBufferLength: 10, backBufferLength: 0 })
+          hls.on(Hls.Events.ERROR, (_e, data) => {
+            if (data.fatal) failed()
+          })
+          hls.loadSource(url)
+          hls.attachMedia(el)
+          el.play().catch(() => undefined)
+          cleanup = () => hls.destroy()
         })
-        hls.loadSource(url)
-        hls.attachMedia(el)
-        el.play().catch(() => undefined)
-        cleanup = () => hls.destroy()
-      })
+        .catch(() => {
+          if (!destroyed) failed()
+        })
     }
 
     return () => {
@@ -79,14 +84,20 @@ function Player({ id, title, online, image, page, stream: direct, onFailedChange
     meta: { persist: true },
   })
 
+  const stream: Stream | undefined = image ? { kind: 'image', url: image } : direct ? { kind: 'hls', url: direct } : data?.items
+  const [tried, setTried] = useState(stream?.url)
+  if (tried !== stream?.url) {
+    setTried(stream?.url)
+    if (state === 'failed') setState('loading')
+  }
+
   useEffect(() => {
     if (!online) return
     const watchdog = setTimeout(() => setState((s) => (s === 'loading' ? 'failed' : s)), GIVE_UP_MS)
     return () => clearTimeout(watchdog)
-  }, [online])
+  }, [online, tried])
 
-  const stream: Stream | undefined = image ? { kind: 'image', url: image } : direct ? { kind: 'hls', url: direct } : data?.items
-  const failed = isError || state === 'failed' || stream?.kind === 'page'
+  const failed = (isError && !data) || state === 'failed' || stream?.kind === 'page'
   const ready = state === 'playing'
 
   useEffect(() => onFailedChange?.(failed), [failed, onFailedChange])
@@ -139,5 +150,9 @@ function Player({ id, title, online, image, page, stream: direct, onFailedChange
 
 export function CameraPlayer(props: Props) {
   const [attempt, setAttempt] = useState(0)
-  return <Player key={`${props.id}-${attempt}`} {...props} onRetry={() => setAttempt((n) => n + 1)} />
+  const retry = () => {
+    queryClient.removeQueries({ queryKey: ['stream', props.id] })
+    setAttempt((n) => n + 1)
+  }
+  return <Player key={`${props.id}-${attempt}`} {...props} onRetry={retry} />
 }

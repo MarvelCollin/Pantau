@@ -5,7 +5,7 @@ const zoneNames: Record<Zone, string> = { WIB: 'Asia/Jakarta', WITA: 'Asia/Makas
 export function zoneAt(lon: number, lat: number): Zone {
   if (lat < -7.9) {
     if (lon < 114.42) return 'WIB'
-    return lon < 125.65 ? 'WITA' : 'WIT'
+    return lon < 125.15 ? 'WITA' : 'WIT'
   }
   if (lat > 2.7) return lon < 114.3 ? 'WIB' : 'WITA'
   if (lat > 1.9 && lon < 126.9) return lon < 114.3 ? 'WIB' : 'WITA'

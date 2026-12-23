@@ -28,7 +28,7 @@ export const reportNames: Record<string, string> = {
   fire: 'Fire',
   haze: 'Haze',
   volcano: 'Volcanic activity',
-  earthquake: 'Earthquake damage',
+  earthquake: 'Earthquake report',
   wind: 'Strong wind',
 }
 
@@ -98,7 +98,7 @@ function ReportDetail({ id }: { id: string }) {
       <StaleNote layer="reports" />
       {r.floodDepthCm !== undefined && r.floodDepthCm > 0 && <Lead value={r.floodDepthCm} unit="cm deep" label={depthWord(r.floodDepthCm)} />}
       {r.text && <Prose lang="id">{r.text}</Prose>}
-      {r.image && <Photo src={r.image} width={640} height={480} alt={`Photo sent with this ${name.toLowerCase()} report`} />}
+      {r.image && <Photo src={r.image} width={640} height={480} alt={`Photo sent with this ${name.toLowerCase().replace(/ report$/, '')} report`} />}
       <Facts
         rows={[
           ['Sent through', 'PetaBencana, by a member of the public'],

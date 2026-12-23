@@ -132,7 +132,7 @@ function AirDetail({ id }: { id: string }) {
           ['Location', <span className="num">{formatCoord(s.lat, s.lon)}</span>],
         ]}
       />
-      <Nearby title="Nearest other stations" layer="air" items={near.map(({ o, km }) => ({ id: o.id, label: niceName(o.city), sub: `${airCategories[o.category].en}, ISPU ${ispuLabel(o.ispu)}, ${Math.round(km)} km away` }))} />
+      <Nearby title="Nearest other stations" layer="air" items={near.map(({ o, km }) => ({ id: o.id, label: niceName(o.city), sub: `${isDoubtful(o, data!.items) ? 'Sensor probably wrong' : `${airCategories[o.category].en}, ISPU ${ispuLabel(o.ispu)}`}, ${Math.round(km)} km away` }))} />
       <Section>
         <ExternalLink href="https://sipongi.gakkum.kehutanan.go.id/peta">Open the SiPongi+ map</ExternalLink>
       </Section>

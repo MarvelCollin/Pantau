@@ -21,6 +21,7 @@ const CRUISE_KT: Record<string, number> = { heavy: 480, jet: 445, prop: 270, lig
 const APPROACH_MIN = 10
 const FINAL_KM_PER_MIN = 15
 const HIGH_FT = 24_000
+const LEVEL_FT = 25_000
 const DESCENT_KT = 300
 const CLIMB_KM = 450
 const DESCENT_KM = 450
@@ -53,7 +54,8 @@ export function minutesLeft(state: FlightState, leg: Leg, shape: string): number
   const phase = phaseOf(state, leg)
   const landing = phase === 'descending' && left < NEAR_KM
   if (landing && left < TOUCHDOWN_KM && state.altFt !== null && state.altFt < TOUCHDOWN_FT) return 0
-  const knots = landing ? Math.min(state.speedKt, DESCENT_KT) : Math.max(state.speedKt, CRUISE_KT[shape] ?? CRUISE_KT.jet)
+  const level = phase === 'cruising' && (state.altFt ?? 0) >= LEVEL_FT
+  const knots = landing ? Math.min(state.speedKt, DESCENT_KT) : level ? state.speedKt : Math.max(state.speedKt, CRUISE_KT[shape] ?? CRUISE_KT.jet)
   const minutes = (left / (knots * 1.852)) * 60 + (landing ? Math.min(4, left / FINAL_KM_PER_MIN) : APPROACH_MIN)
   return minutes < 20 * 60 ? Math.max(1, Math.round(minutes)) : undefined
 }

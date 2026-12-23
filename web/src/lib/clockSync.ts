@@ -11,11 +11,12 @@ export function keepServerTime(): () => void {
   let stopped = false
   const ask = async () => {
     clearTimeout(timer)
-    askedAt = performance.now()
+    const started = performance.now()
+    askedAt = started
     let wait = RETRY_MS
     try {
       const { time } = await getJson<{ time: number }>('/api/health')
-      const trip = performance.now() - askedAt
+      const trip = performance.now() - started
       if (stopped) return
       if (trip < SLOW_MS) {
         serverClock.anchor(time + trip / 2, Date.now())

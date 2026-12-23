@@ -46,8 +46,7 @@ export const useTimeline = create<Timeline>((set, get) => ({
     if (track) {
       const before = tracks[id]
       const held = positions[id]
-      const moved = before && held !== undefined && !track.smooth ? track.times.indexOf(before.times[Math.round(held)]) : -1
-      set({ positions: before && held !== undefined && !track.smooth ? { ...positions, [id]: moved >= 0 ? moved : 0 } : positions, tracks: next, active: active && tracks[id] ? active : id, playing: tracks[id] ? playing : false })
+      set({ positions: before && held !== undefined ? { ...positions, [id]: carried(before, track, held) } : positions, tracks: next, active: active && tracks[id] ? active : id, playing: tracks[id] ? playing : false })
       return
     }
     const left = (Object.keys(next) as TrackId[])[0] ?? null
@@ -67,6 +66,14 @@ export function timeOf(track: Track, position: number): number {
   const i = Math.min(track.times.length - 1, Math.floor(position))
   const next = track.times[Math.min(track.times.length - 1, i + 1)]
   return track.times[i] + (next - track.times[i]) * (position - i)
+}
+
+function carried(before: Track, track: Track, held: number): number {
+  if (!track.smooth) return Math.max(0, track.times.indexOf(before.times[Math.round(held)]))
+  const time = timeOf(before, held)
+  const next = track.times.findIndex((t) => t > time)
+  if (next < 0) return track.times.length - 1
+  return next === 0 ? 0 : next - 1 + (time - track.times[next - 1]) / (track.times[next] - track.times[next - 1])
 }
 
 export function advance(track: Track, position: number, seconds: number): number {

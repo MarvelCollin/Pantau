@@ -20,6 +20,9 @@ const places: [string, number, number, string][] = [
   ['Jayapura', 140.72, -2.53, 'WIT'],
   ['Merauke', 140.4, -8.49, 'WIT'],
   ['Surabaya', 112.75, -7.25, 'WIB'],
+  ['Dili', 125.57, -8.56, 'WIT'],
+  ['Atambua', 124.89, -9.11, 'WITA'],
+  ['Alor', 124.57, -8.22, 'WITA'],
 ]
 
 for (const [name, lon, lat, zone] of places) test(`${name} is in ${zone}`, () => assert.equal(zoneAt(lon, lat), zone))

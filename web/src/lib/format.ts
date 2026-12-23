@@ -5,14 +5,14 @@ export function formatNumber(value: number): string {
 }
 
 export function formatAgo(time: number, now = Date.now()): string {
-  const seconds = Math.max(0, Math.round((now - time) / 1000))
+  const seconds = Math.max(0, Math.floor((now - time) / 1000))
   if (seconds < 10) return 'just now'
   if (seconds < 60) return `${seconds} s ago`
-  const minutes = Math.round(seconds / 60)
+  const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
+  const hours = Math.floor(minutes / 60)
   if (hours < 48) return `${hours} h ago`
-  return `${Math.round(hours / 24)} days ago`
+  return `${Math.floor(hours / 24)} days ago`
 }
 
 export function formatCoord(lat: number, lon: number): string {

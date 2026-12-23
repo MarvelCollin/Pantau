@@ -69,3 +69,12 @@ test('the start of the descent does not cut minutes off the arrival', () => {
   const at = (km: number, vertFpm: number) => minutesLeft({ at: [124.93, 1.55 - km / 111.2], altFt: 30_000, ground: false, speedKt: 440, vertFpm }, leg, 'jet')!
   assert.ok(Math.abs(at(206, 0) - at(187, -1500)) <= 3)
 })
+
+test('a level plane in a head wind arrives at its own speed', () => {
+  const far: Leg = { from: [106.66, -6.13], to: [129.13, -6.13] }
+  const at = (speedKt: number, altFt: number) => minutesLeft({ at: [106.7, -6.13], altFt, ground: false, speedKt, vertFpm: 0 }, far, 'jet')!
+  const km = 2480
+  assert.ok(Math.abs(at(380, 34_000) - (km / (380 * 1.852)) * 60 - 10) < 3)
+  assert.ok(at(380, 34_000) - at(445, 34_000) >= 25)
+  assert.equal(at(300, 18_000), at(445, 18_000))
+})

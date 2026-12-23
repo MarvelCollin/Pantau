@@ -1,8 +1,11 @@
+import { names, rows, symbols } from './worldGrid.ts'
+
+const CELL = 1
+
 export function oceanAt(lon: number, lat: number): string {
-  if (lat < -60) return 'the Southern Ocean'
-  if (lat > 66) return 'the Arctic Ocean'
-  const half = lat >= 0 ? 'North' : 'South'
-  if (lon >= 146 || lon < -100 || (lon < -78 && lat < 8) || (lon >= 122 && lat > 0) || (lon < -83 && lat < 15)) return `the ${half} Pacific`
-  if (lon >= 20 && lat < 25) return 'the Indian Ocean'
-  return `the ${half} Atlantic`
+  const row = rows[Math.max(0, Math.min(rows.length - 1, Math.floor((90 - lat) / CELL)))]
+  let left = Math.floor(((((lon + 180) % 360) + 360) % 360) / CELL)
+  let i = 0
+  while ((left -= symbols.indexOf(row[i + 1]) + 1) >= 0) i += 2
+  return names[symbols.indexOf(row[i])]
 }
