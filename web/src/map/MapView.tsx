@@ -7,11 +7,12 @@ import { useStore, type Pick } from '../state/store'
 import { MapTooltip, type TooltipState } from '../ui/MapTooltip'
 import { readAddress, writeAddress } from './address'
 import { applyBasemap, buildStyle } from './basemap'
-import { INDONESIA, camera } from './camera'
+import { INDONESIA, MAX_ZOOM, MIN_ZOOM, camera } from './camera'
 import { MapContext, interactiveLayers } from './context'
 import { settle } from './focus'
 import { registerIcons } from './icons'
 import { emptyCollection } from './useMapLayer'
+import { useRimLift } from './useRimLift'
 import styles from './MapView.module.css'
 
 setWorkerUrl(workerUrl)
@@ -42,6 +43,7 @@ interface TileAt {
 
 interface Hit extends Pick {
   distance: number
+  opens?: { at: [number, number]; zoom: number }
 }
 
 function hitsAt(map: MapLibre, e: MapMouseEvent, reach: number): Hit[] {
@@ -65,9 +67,11 @@ function hitsAt(map: MapLibre, e: MapMouseEvent, reach: number): Hit[] {
       const at = map.project(feature.geometry.coordinates as [number, number])
       distance = Math.hypot(at.x - x, at.y - y)
     }
+    const zoom = feature.properties?.opens
+    const opens = zoom && feature.geometry.type === 'Point' ? { at: feature.geometry.coordinates as [number, number], zoom: Number(zoom) } : undefined
     const key = `${layer}:${id}`
     const known = found.get(key)
-    if (!known || known.distance > distance) found.set(key, { kind: 'item', layer, id: String(id), title: String(feature.properties?.title ?? id), level: feature.properties?.level, ...(layer === 'reports' ? { shape: String(feature.properties?.icon).split('-')[0], at: feature.properties?.at } : {}), distance })
+    if (!known || known.distance > distance) found.set(key, { kind: 'item', layer, id: String(id), title: String(feature.properties?.title ?? id), level: feature.properties?.level, ...(layer === 'reports' ? { shape: String(feature.properties?.icon).split('-')[0], at: feature.properties?.at } : {}), ...(opens ? { opens } : {}), distance })
   }
   return [...found.values()].sort((a, b) => a.distance - b.distance)
 }
@@ -88,7 +92,9 @@ function tapEmpty(lon: number, lat: number) {
 
 function handleTap(map: MapLibre, e: MapMouseEvent) {
   const touch = touchLike(e.originalEvent)
-  const hits = hitsAt(map, e, touch ? 22 : 9)
+  const found = hitsAt(map, e, touch ? 22 : 9)
+  if (found[0]?.opens) return void camera.go(found[0].opens.at, found[0].opens.zoom)
+  const hits = found.filter((h) => !h.opens)
   const store = useStore.getState()
   if (hits.length === 0) {
     const { lng, lat } = e.lngLat.wrap()
@@ -97,7 +103,7 @@ function handleTap(map: MapLibre, e: MapMouseEvent) {
   const near = hits.filter((h) => h.distance <= hits[0].distance + (touch ? 9 : 4))
   if (near.length === 1) store.select({ kind: 'item', layer: near[0].layer, id: near[0].id })
   else if (map.getZoom() < 12 && (near.length > MAX_PICKS || (near.length > 3 && near.every((h) => h.layer === near[0].layer && h.layer !== 'volcanoes')))) camera.go([e.lngLat.lng, e.lngLat.lat], map.getZoom() + 2.5)
-  else store.offer(near.slice(0, MAX_PICKS))
+  else store.offer(near.slice(0, MAX_PICKS), e.lngLat.wrap().toArray())
 }
 
 export function MapView({ children }: { children: ReactNode }) {
@@ -117,8 +123,8 @@ export function MapView({ children }: { children: ReactNode }) {
       zoom: from?.zoom ?? 3,
       bearing: from?.bearing ?? 0,
       pitch: from?.pitch ?? 0,
-      minZoom: 1.6,
-      maxZoom: 17.5,
+      minZoom: MIN_ZOOM,
+      maxZoom: MAX_ZOOM,
       maxPitch: MAX_PITCH,
       attributionControl: false,
       fadeDuration: 0,
@@ -130,7 +136,7 @@ export function MapView({ children }: { children: ReactNode }) {
     if (import.meta.env.DEV) Object.assign(window, { pantauMap: instance, pantauStore: useStore, pantauCamera: camera })
     if (!from) {
       camera.fit(INDONESIA, 0)
-      if (!useStore.getState().selection && !prefersReducedMotion()) instance.jumpTo({ zoom: instance.getZoom() - 0.9 })
+      if (!useStore.getState().selection && !prefersReducedMotion()) camera.stepBack(0.9)
     }
 
     let publishedAt = 0
@@ -168,6 +174,7 @@ export function MapView({ children }: { children: ReactNode }) {
       const drape = (instance as unknown as { painter: { renderToTexture: { rttSize: number } | null } }).painter.renderToTexture
       if (drape) drape.rttSize = DRAPE_TILE * (instance.getPixelRatio() > 1 ? DRAPE_FINE : 1)
     }
+    camera.heightsReady = () => terrainOff || (!!camera.stand && !!instance.queryTerrainElevation(camera.stand) && instance.isSourceLoaded('terrain-dem'))
     const updateTerrain = () => {
       const wanted = !terrainOff && instance.getPitch() > TERRAIN_PITCH && instance.getZoom() >= TERRAIN_ZOOM
       const has = !!instance.getTerrain()
@@ -186,7 +193,7 @@ export function MapView({ children }: { children: ReactNode }) {
       if (frames.length < 60) return
       const mean = frames.reduce((sum, ms) => sum + ms, 0) / frames.length
       frames.length = 0
-      if (mean > (useStore.getState().orbiting ? SLOW_ORBIT_MS : SLOW_FRAME_MS)) {
+      if (mean > (instance.getTerrain()?.exaggeration === ORBIT_LIFT ? SLOW_ORBIT_MS : SLOW_FRAME_MS)) {
         terrainOff = true
         updateTerrain()
       }
@@ -288,6 +295,8 @@ export function MapView({ children }: { children: ReactNode }) {
     for (const id of SMALL_NAMES) if (map?.getLayer(id)) map.setLayoutProperty(id, 'visibility', orbiting ? 'none' : 'visible')
   }, [map, orbiting])
 
+  useRimLift(map)
+
   const firstTilt = useRef(true)
   useEffect(() => {
     if (!map) return
@@ -298,12 +307,13 @@ export function MapView({ children }: { children: ReactNode }) {
     if (map.getPitch() > 12 !== tilted) camera.tilt(tilted)
   }, [map, tilted])
 
+  const spot = useStore((s) => (s.picks.length > 0 ? s.spot : null))
   const selection = useStore((s) => s.selection)
   useEffect(() => {
     if (!map || selection?.kind === 'item') return
     const source = map.getSource('selection') as GeoJSONSource | undefined
     if (!selection) {
-      source?.setData(emptyCollection)
+      source?.setData(spot ? { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: spot }, properties: { icon: 'ring' } }] } : emptyCollection)
       camera.release()
       return
     }
@@ -312,7 +322,7 @@ export function MapView({ children }: { children: ReactNode }) {
       features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [selection.lon, selection.lat] }, properties: { icon: 'pin-pin' } }],
     })
     settle(selection, [selection.lon, selection.lat])
-  }, [map, selection])
+  }, [map, selection, spot])
 
   return (
     <div className={styles.wrap}>
