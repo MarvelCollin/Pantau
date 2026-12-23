@@ -5,6 +5,7 @@
 }
 
 .hours {
+  position: relative;
   display: flex;
   gap: 2px;
   margin: 0 calc(var(--s4) * -1);

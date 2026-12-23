@@ -15,10 +15,12 @@ import { ActionButton, Actions, DetailHeader, ExternalLink, Facts, Lead, Prose, 
 import { airCategories, ispuLabel, useAir } from './air'
 import { isDoubtful } from './doubt'
 import { nearestFire, smokePassing } from './fireNear'
-import { isVolcanic, useKarhutla } from './karhutla'
+import { isFire } from './hotspots'
+import { useKarhutla } from './karhutla'
 import { isRaining, rainWord } from './rainWord'
 import { pmWord, useSmoke } from './smoke'
 import { frameId, useRadarFrames } from './radarFrames'
+import { spotName } from './spotName'
 import { useLayerStatus } from './useLayerStatus'
 import styles from './weather.module.css'
 
@@ -245,7 +247,7 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
 
   const fires = useKarhutla(fireView).data?.items
   const smoke = useSmoke(fireView).data?.items
-  const fire = useMemo(() => fires && nearestFire([lon, lat], fires.hotspots.filter((h) => !isVolcanic(h)).map((h) => ({ at: [h[1], h[0]], time: h[4] * 1000 }))), [fires, lon, lat])
+  const fire = useMemo(() => fires && nearestFire([lon, lat], fires.hotspots.filter(isFire).map((h) => ({ at: [h[1], h[0]], time: h[4] * 1000 }))), [fires, lon, lat])
   const passing = smoke && smokePassing([lon, lat], smoke.plumes, (Date.now() / 1000 - smoke.start) / 3600)
   const pm = air.data?.current.pm2_5
   const airWord = measured ? airCategories[measured.s.category].en : pm === undefined ? undefined : pmWord(pm)
@@ -256,9 +258,10 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
   const atSea = !!p && !p.city && !(p.localityInfo?.administrative ?? []).some((a) => (a.adminLevel ?? 0) > PROVINCE_LEVEL)
   const town = nearestTown([lon, lat])
   const fromTown = `${formatNumber(Math.round(town.km))} km ${compass(bearing([town.lon, town.lat], [lon, lat]))} of ${town.name}`
-  const name = p ? (atSea ? water || 'Open sea' : plainPlace(p.city || p.locality)) : place.isError || !online ? 'This spot' : 'Finding this place'
+  const name = (p && (atSea ? water || 'Open sea' : plainPlace(p.city || p.locality))) || spotName(lon, lat)
   const sub = atSea ? fromTown : p ? [plainPlace(p.locality) !== name ? plainPlace(p.locality) : undefined, plainPlace(p.principalSubdivision) !== name ? plainPlace(p.principalSubdivision) : undefined, p.countryName].filter(Boolean).join(', ') : ''
   const c = forecast.data?.current
+  const raining = !!c && isRaining(c)
   const hours = useMemo(() => {
     const h = forecast.data?.hourly
     return h ? h.time.slice(0, 12).map((t, i) => ({ t, temp: h.temperature_2m[i], rain: h.precipitation_probability[i] })) : []
@@ -305,21 +308,30 @@ export function PointWeather({ lat, lon }: { lat: number; lon: number }) {
         </div>
       ) : (
         <>
-          <Lead value={`${Math.round(c.temperature_2m)}°`} label={`${codes[c.weather_code] ?? 'Mixed conditions'}, feels like ${Math.round(c.apparent_temperature)}°. ${rainWord(hours, isRaining(c))}`} />
+          <Lead value={`${Math.round(c.temperature_2m)}°`} label={`${codes[c.weather_code] ?? 'Mixed conditions'}, feels like ${Math.round(c.apparent_temperature)}°. ${rainWord(hours, raining)}`} />
           {hours.length > 0 && (
             <ol className={styles.hours} tabIndex={0} aria-label={`Next 12 hours, ${zone}`}>
-              {hours.map((h, i) => (
-                <li key={h.t} className={styles.hour}>
-                  <span className={`num ${styles.when}`}>{i === 0 ? 'Now' : h.t.slice(11, 16)}</span>
-                  <span className={`num ${styles.temp}`}>{Math.round(i === 0 ? c.temperature_2m : h.temp)}°</span>
-                  <span className={styles.bar} aria-hidden="true">
-                    <span style={{ height: `${h.rain}%` }} />
-                  </span>
-                  <span className={`num ${styles.when}`}>
-                    {h.rain}%<span className="sr-only"> chance of rain</span>
-                  </span>
-                </li>
-              ))}
+              {hours.map((h, i) => {
+                const wet = i === 0 && raining
+                return (
+                  <li key={h.t} className={styles.hour}>
+                    <span className={`num ${styles.when}`}>{i === 0 ? 'Now' : h.t.slice(11, 16)}</span>
+                    <span className={`num ${styles.temp}`}>{Math.round(i === 0 ? c.temperature_2m : h.temp)}°</span>
+                    <span className={styles.bar} aria-hidden="true">
+                      <span style={{ height: wet ? '100%' : `${h.rain}%` }} />
+                    </span>
+                    <span className={`num ${styles.when}`}>
+                      {wet ? (
+                        'Raining'
+                      ) : (
+                        <>
+                          {h.rain}%<span className="sr-only"> chance of rain</span>
+                        </>
+                      )}
+                    </span>
+                  </li>
+                )
+              })}
             </ol>
           )}
           <Facts

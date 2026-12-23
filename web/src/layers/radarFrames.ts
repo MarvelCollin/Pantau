@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { MapSourceDataEvent, Map as MapLibre } from 'maplibre-gl'
 import { firstLabelLayer } from '../map/context'
 import { gates } from '../time/timeline'
+import { framesNeeded } from './framesNeeded'
 
 export interface Frame {
   time: number
@@ -9,7 +10,6 @@ export interface Frame {
 }
 
 const OPACITY = 0.78
-const AHEAD = 2
 const RETRY_MS = 30_000
 const WAITING_MS = 300
 
@@ -23,13 +23,6 @@ export interface FrameState {
 }
 
 const settled: FrameState = { broken: false, waiting: false }
-
-export function framesNeeded(current: number, count: number, playing: boolean, shown: number): Set<number> {
-  const needed = new Set([current])
-  if (playing) for (let step = 1; step <= Math.min(AHEAD, count - 1); step++) needed.add((current + step) % count)
-  if (shown >= 0 && shown < count) needed.add(shown)
-  return needed
-}
 
 class FramePlayer {
   private map: MapLibre
@@ -107,7 +100,7 @@ class FramePlayer {
     if (current < 0 || current >= count || !map.style) return
     if (this.ready(current)) this.shown = current
     else if (this.failed.has(current)) this.shown = -1
-    const needed = framesNeeded(current, count, this.playing, this.shown)
+    const needed = framesNeeded(current, count, this.playing, this.shown, (i) => this.ready(i))
     const added: number[] = []
     for (let i = 0; i < count; i++) {
       const id = frameId(i)
