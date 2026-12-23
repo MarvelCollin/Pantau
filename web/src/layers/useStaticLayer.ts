@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { getEnvelope, type Envelope } from '../lib/api'
+import { orAfter } from '../lib/orAfter'
 
 const RETRY_MS = 45_000
 const PARTIAL_MS = 5 * 60_000
+const PATIENCE_MS = 6000
 
 interface Options {
   key: string
@@ -17,11 +19,10 @@ interface Options {
 export function useEnvelope<T>({ key, path, enabled, staleMs, pollMs, persist = true, fallback }: Options) {
   return useQuery({
     queryKey: [key],
-    queryFn: ({ signal }) =>
-      getEnvelope<T>(path, signal).catch((error) => {
-        if (!fallback || signal.aborted) throw error
-        return fallback(signal) as Promise<Envelope<T>>
-      }),
+    queryFn: ({ signal }) => {
+      const first = getEnvelope<T>(path, signal)
+      return fallback ? orAfter(first, () => fallback(signal) as Promise<Envelope<T>>, PATIENCE_MS, signal) : first
+    },
     enabled,
     staleTime: staleMs,
     refetchInterval: (query) => {

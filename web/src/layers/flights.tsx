@@ -431,7 +431,7 @@ function FlightsLayer() {
     },
     [map, selected, filter, trip, paints, raised, pushPath, pushTrail, pushPlanes],
   )
-  useMotionLoop(on, draw, `${version}|${selected}|${filter?.code}|${trip?.to.code}|${raised}|${theme}`)
+  useMotionLoop(on, draw, `${version}|${selected}|${filter?.code}|${trip?.to.code}|${raised}|${theme}`, true)
 
   const selection = useStore((s) => s.selection)
   useEffect(() => {
@@ -548,6 +548,7 @@ function usePhoto(hex: string) {
   return useQuery({
     queryKey: ['photo', hex],
     queryFn: ({ signal }) => getEnvelope<PhotoInfo | null>(`/api/flights/photo?hex=${hex}`, signal),
+    enabled: !hex.startsWith('~'),
     staleTime: 24 * 3600_000,
     meta: { persist: true },
   })
