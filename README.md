@@ -47,7 +47,7 @@ Every view has its own link, so the layers you turned on, the map position and t
 
 | Flight with route | Volcano report |
 |---|---|
-| ![Flight detail showing the route from Jakarta to Palembang and an aircraft photo](docs/screenshots/flight.png) | ![Merapi detail with the latest MAGMA observation report](docs/screenshots/volcano.png) |
+| ![Flight detail showing the route from Jakarta to Bali and an aircraft photo](docs/screenshots/flight.png) | ![Semeru in 3D with the official advice from MAGMA](docs/screenshots/volcano.png) |
 
 | Satellites | Fires, reports and radar in dark mode |
 |---|---|
