@@ -13,7 +13,7 @@ interface Options {
 }
 
 export interface StatusSource {
-  data?: { fetchedAt: number }
+  data?: { fetchedAt: number; missing?: string[] }
   isError: boolean
   error: unknown
 }
@@ -22,6 +22,7 @@ export function useLayerStatus(id: LayerId, on: boolean, query: StatusSource, { 
   const setStatus = useStore((s) => s.setStatus)
   const now = useNow(30_000)
   const fetchedAt = query.data?.fetchedAt
+  const missing = query.data?.missing
   const code = query.error instanceof ApiError ? query.error.code : undefined
 
   useEffect(() => {
@@ -32,6 +33,6 @@ export function useLayerStatus(id: LayerId, on: boolean, query: StatusSource, { 
       if (query.isError && now - fetchedAt > Math.min(staleAfterMs, ERROR_GRACE_MS)) return 'error'
       return now - fetchedAt > staleAfterMs ? 'stale' : 'ready'
     }
-    setStatus(id, { state: state(), count, note, fetchedAt })
-  }, [id, on, fetchedAt, query.isError, code, count, note, staleAfterMs, now, setStatus])
+    setStatus(id, { state: state(), count, note, fetchedAt, missing })
+  }, [id, on, fetchedAt, query.isError, code, count, note, missing, staleAfterMs, now, setStatus])
 }

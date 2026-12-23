@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getEnvelope, type Envelope } from '../lib/api'
 
 const RETRY_MS = 45_000
+const PARTIAL_MS = 5 * 60_000
 
 interface Options {
   key: string
@@ -23,7 +24,10 @@ export function useEnvelope<T>({ key, path, enabled, staleMs, pollMs, persist = 
       }),
     enabled,
     staleTime: staleMs,
-    refetchInterval: (query) => (query.state.data?.stale || query.state.status === 'error' ? Math.min(RETRY_MS, pollMs ?? RETRY_MS) : pollMs),
+    refetchInterval: (query) => {
+      if (query.state.data?.stale || query.state.status === 'error') return Math.min(RETRY_MS, pollMs ?? RETRY_MS)
+      return query.state.data?.missing?.length ? Math.min(PARTIAL_MS, pollMs ?? PARTIAL_MS) : pollMs
+    },
     meta: { persist },
   })
 }

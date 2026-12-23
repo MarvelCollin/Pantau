@@ -5,7 +5,7 @@ import type { CanvasSource } from 'maplibre-gl'
 import { Pause, Play } from '@phosphor-icons/react'
 import { formatCoord, formatNumber } from '../lib/format'
 import { bearing, compass, distanceKm, type LonLat } from '../lib/geo'
-import { clockAt, dateAt, homeZone } from '../lib/time'
+import { homeZone } from '../lib/time'
 import { firstLabelLayer, useMap } from '../map/context'
 import { nearestTown } from '../map/towns'
 import { useMapLayer, type LayerSpec } from '../map/useMapLayer'
@@ -14,6 +14,8 @@ import { useLayerOn, useStore } from '../state/store'
 import { positionOf, useTimeline } from '../time/timeline'
 import { ActionButton, Actions, DetailHeader, Facts, Gone, Lead, Prose, Section, StaleNote } from '../ui/Detail'
 import { gridOf, hazeStops, paintHaze, sizeOf, type SmokeCell } from './haze'
+import { smokeAirMissing } from './missing'
+import { hoursAhead, whenAt } from './smokeTimes'
 import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
 
@@ -37,6 +39,7 @@ export interface Smoke {
 }
 
 const HOURS = 24
+const CURRENT_MS = 3 * 3600_000
 const HAZE = 'smoke-haze'
 
 export function positionAt(plume: SmokePlume, hour: number): LonLat {
@@ -55,11 +58,6 @@ export function describeSpot(plume: SmokePlume, hour: number) {
   if (moved < 5) return 'Still over the fires'
   if (town.km <= 40) return `Over ${town.name}`
   return `${formatNumber(Math.round(moved))} km ${compass(bearing(plume.path[0], at))}, ${Math.round(town.km)} km from ${town.name}`
-}
-
-function whenAt(time: number): string {
-  const sameDay = dateAt(time, homeZone).split(',')[0] === dateAt(Date.now(), homeZone).split(',')[0]
-  return sameDay ? clockAt(time, homeZone) : `Tomorrow ${clockAt(time, homeZone)}`
 }
 
 export function pmWord(pm: number) {
@@ -218,7 +216,10 @@ function SmokeDetail({ id }: { id: string }) {
   const travelled = distanceKm(p.path[0], end)
   const cell = payload.cells.map((c) => ({ c, km: distanceKm([c[1], c[0]], [p.lon, p.lat]) })).sort((a, b) => a.km - b.km)[0]?.c
   const pm = cell?.[4] ?? -1
-  const steps = [6, 12, 24].filter((h) => h < p.path.length)
+  const now = Date.now()
+  const steps = hoursAhead(start, p.path.length, now)
+  const old = now - start > CURRENT_MS
+  const from = whenAt(start, now, homeZone)
 
   return (
     <>
@@ -227,7 +228,7 @@ function SmokeDetail({ id }: { id: string }) {
       <Lead
         value={formatNumber(Math.round(travelled))}
         unit={`km ${compass(bearing(p.path[0], end))}`}
-        label={`in the next ${p.path.length - 1} hours, in a straight line`}
+        label={`in ${old ? `the ${p.path.length - 1} hours after ${from}` : `the next ${p.path.length - 1} hours`}, in a straight line`}
       />
       <Actions>
         <ActionButton
@@ -244,10 +245,12 @@ function SmokeDetail({ id }: { id: string }) {
           {playing ? 'Pause' : 'Play the next day'}
         </ActionButton>
       </Actions>
-      <Section title="Where it goes">
-        <Facts rows={steps.map((h): [string, string] => [whenAt(start + h * 3600_000), describeSpot(p, h)])} />
-      </Section>
-      <Section title="At the fires now">
+      {steps.length > 0 && (
+        <Section title="Where it goes">
+          <Facts rows={steps.map((h): [string, string] => [whenAt(start + h * 3600_000, now, homeZone), describeSpot(p, h)])} />
+        </Section>
+      )}
+      <Section title={old ? `At the fires, ${from}` : 'At the fires now'}>
         <Facts
           rows={[
             ['Wind near the ground', cell ? `${Math.round(cell[2] * 3.6)} km/h from the ${compass(cell[3])}` : undefined],
@@ -258,7 +261,7 @@ function SmokeDetail({ id }: { id: string }) {
         />
       </Section>
       <Section>
-        <Prose>The line follows forecast wind about 750 m up, where peat smoke usually travels. Real smoke spreads wider than a line, the brown haze on the map shows how far it reaches.</Prose>
+        <Prose>The line follows forecast wind about 750 m up, where peat smoke usually travels. {smokeAirMissing(data?.missing) ? 'Real smoke spreads wider than a line, but smoke in the air is not available now.' : 'Real smoke spreads wider than a line. The brown haze on the map shows it, calculated around the fires only.'}</Prose>
       </Section>
     </>
   )

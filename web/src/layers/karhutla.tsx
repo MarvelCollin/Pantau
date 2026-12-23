@@ -10,6 +10,8 @@ import { useLayerOn } from '../state/store'
 import { DetailHeader, ExternalLink, Facts, Gone, Lead, Notice, Section, StaleNote } from '../ui/Detail'
 import { Nearby } from '../ui/Nearby'
 import { hotspotKey } from './facts'
+import { industryOf, isFire } from './hotspots'
+import { missingText } from './missing'
 import { useLayerStatus } from './useLayerStatus'
 import { useEnvelope } from './useStaticLayer'
 
@@ -23,7 +25,8 @@ export type KarhutlaHotspot = [
   time: number,
   place: number,
   detections: number,
-  volcano?: string,
+  volcano?: string | null,
+  industry?: string | null,
 ]
 
 export interface NearVolcano {
@@ -45,32 +48,6 @@ const satelliteNames = { m: 'Terra or Aqua, MODIS', s: 'Suomi NPP, VIIRS', n: 'N
 
 export function useKarhutla(enabled = true) {
   return useEnvelope<Karhutla>({ key: 'karhutla', path: '/api/karhutla', enabled, staleMs: 15 * 60_000, pollMs: 15 * 60_000 })
-}
-
-export function isVolcanic(h: KarhutlaHotspot) {
-  return Boolean(h[7])
-}
-
-export interface ProvinceFires {
-  province: string
-  high: number
-  strongest: KarhutlaHotspot
-}
-
-export function provinceFires(data: Karhutla): ProvinceFires[] {
-  const rows = new Map<string, ProvinceFires>()
-  for (const h of data.hotspots) {
-    if (isVolcanic(h) || h[2] !== 'h') continue
-    const province = data.places[h[5]]?.[3]
-    if (!province) continue
-    const row = rows.get(province)
-    if (!row) rows.set(province, { province, high: 1, strongest: h })
-    else {
-      row.high++
-      if (h[6] > row.strongest[6]) row.strongest = h
-    }
-  }
-  return [...rows.values()].sort((a, b) => b.high - a.high)
 }
 
 function placeLabel(place: Place | undefined) {
@@ -95,10 +72,12 @@ function KarhutlaLayer() {
             geometry: { type: 'Point', coordinates: [h[1], h[0]] },
             properties: {
               id: hotspotKey(h),
-              conf: volcano ? 'v' : h[2],
-              rank: volcano ? -1 : h[2] === 'h' ? 2 : h[2] === 'm' ? 1 : 0,
+              conf: isFire(h) ? h[2] : 'v',
+              rank: !isFire(h) ? -1 : h[2] === 'h' ? 2 : h[2] === 'm' ? 1 : 0,
               title: volcano
                 ? `Volcano heat on ${volcano.name}`
+                : industryOf(h)
+                ? `Industrial heat, ${industryOf(h)}`
                 : `Hotspot in ${placeLabel(place)}${place?.[2] ? `, ${place[2]}` : ''}, ${confidenceNames[h[2]].toLowerCase()} confidence`,
             },
           }
@@ -136,7 +115,7 @@ function KarhutlaLayer() {
   useMapLayer({ owner: 'karhutla', sourceId: 'karhutla', layers: specs, data, visible: on, interactive: ['karhutla-dot'], belowLabels: 'dots' })
 
   const counts = useMemo(() => {
-    const fires = payload?.hotspots.filter((h) => !isVolcanic(h))
+    const fires = payload?.hotspots.filter(isFire)
     return fires && { all: fires.length, high: fires.filter((h) => h[2] === 'h').length }
   }, [payload])
   useLayerStatus('karhutla', on, query, {
@@ -156,20 +135,23 @@ function KarhutlaDetail({ id }: { id: string }) {
   const time = h[4] * 1000
   const here: LonLat = [h[1], h[0]]
   const regency = place?.[2]
-  const inRegency = regency ? payload.hotspots.filter((o) => !isVolcanic(o) && payload.places[o[5]]?.[2] === regency && payload.places[o[5]]?.[3] === place[3]) : []
+  const inRegency = regency ? payload.hotspots.filter((o) => isFire(o) && payload.places[o[5]]?.[2] === regency && payload.places[o[5]]?.[3] === place[3]) : []
   const high = inRegency.filter((o) => o[2] === 'h').length
   const volcano = h[7] ? payload.volcanoes?.[h[7]] : undefined
+  const industry = industryOf(h)
+  const partial = missingText('karhutla', data?.missing)
   const km = volcano ? distanceKm(here, [volcano.lon, volcano.lat]) : 0
 
   return (
     <>
       <DetailHeader
         layer="karhutla"
-        kind={volcano ? 'Volcano heat' : undefined}
-        title={volcano ? `Heat on ${volcano.name}` : placeLabel(place)}
+        kind={volcano ? 'Volcano heat' : industry ? 'Industrial heat' : undefined}
+        title={volcano ? `Heat on ${volcano.name}` : industry ? `Heat at ${industry}` : placeLabel(place)}
         subtitle={`${formatAgo(time)}, ${dateAt(time, zoneAt(h[1], h[0]))}`}
       />
       <StaleNote layer="karhutla" />
+      {partial && isFire(h) && <Notice>{partial}.</Notice>}
       {volcano ? (
         <>
           <Notice>
@@ -177,12 +159,14 @@ function KarhutlaDetail({ id }: { id: string }) {
           </Notice>
           <Nearby title="The volcano" layer="volcanoes" items={[{ id: h[7]!, label: volcano.name, sub: `Alert level ${volcano.level} of 4` }]} />
         </>
+      ) : industry ? (
+        <Notice>This is industrial heat, most likely from the furnaces there and not a forest fire. It is left out of the fire counts.</Notice>
       ) : (
         regency && <Lead value={formatNumber(inRegency.length)} unit={inRegency.length === 1 ? 'hotspot' : 'hotspots'} label={`in ${regency} in 24 hours, ${formatNumber(high)} of them high confidence`} />
       )}
       <Facts
         rows={[
-          ['Confidence', `${confidenceNames[h[2]]}${h[2] === 'h' ? ', very likely a real fire' : h[2] === 'l' ? ', may be a hot roof or sun glare' : ''}`],
+          ['Confidence', `${confidenceNames[h[2]]}${!isFire(h) ? '' : h[2] === 'h' ? ', very likely a real fire' : h[2] === 'l' ? ', may be a hot roof or sun glare' : ''}`],
           ['Village', place?.[0]],
           ['District', place?.[1]],
           ['Regency', place?.[2]],
