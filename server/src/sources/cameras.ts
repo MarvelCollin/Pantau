@@ -215,7 +215,7 @@ export async function loadCameras(): Promise<Loaded<Camera[]>> {
         )
       : [],
   ])
-  return new Loaded([...bmList, ...jgList, ...(sg.status === 'fulfilled' ? sg.value : [])], { missing })
+  return new Loaded([...bmList, ...jgList, ...(sg.status === 'fulfilled' ? sg.value : [])], { missing, retryInSec: missing.length > 0 ? 60 : undefined })
 }
 
 export async function resolveStream(id: string): Promise<Stream> {

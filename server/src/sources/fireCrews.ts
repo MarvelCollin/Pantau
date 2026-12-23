@@ -117,7 +117,7 @@ async function seaPoints(points: [number, number][]): Promise<Set<string>> {
         if (typeof e === 'number') elevations.set(key(p), e)
       })
     } catch {
-      continue
+      break
     }
   }
   return new Set(points.filter((p) => elevations.get(key(p)) === 0).map(key))

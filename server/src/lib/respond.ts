@@ -23,7 +23,10 @@ export async function serve<T>(c: Context, key: string, policy: CachePolicy, loa
     if (entry.missing.length > 0) body.missing = entry.missing
     return c.json(body)
   } catch (error) {
-    if (error instanceof UnknownItemError) return c.json({ error: 'not_found' }, 404)
+    if (error instanceof UnknownItemError) {
+      c.header('Cache-Control', 'public, max-age=60, s-maxage=600')
+      return c.json({ error: 'not_found' }, 404)
+    }
     const source = error instanceof UpstreamError ? error.source : 'unknown'
     console.error(JSON.stringify({ event: 'upstream_failed', key, source, message: String(error) }))
     c.header('Cache-Control', 'public, max-age=5, s-maxage=15')

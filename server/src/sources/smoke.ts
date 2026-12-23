@@ -202,11 +202,15 @@ function trace(field: Field, locals: Local[], lat: number, lon: number): { path:
   return { path, meanSpeed: steps ? speedSum / steps : 0 }
 }
 
+function retryFor(missing: string[]): number | undefined {
+  return missing.length > 0 ? 600 : undefined
+}
+
 export async function loadSmoke(): Promise<Loaded<Smoke>> {
   const hotspots = await cached('karhutla', KARHUTLA_POLICY, loadKarhutla)
   const sources = clusters(hotspots.entry.value)
   const missing = isLastKnownGood(hotspots) ? ['SiPongi'] : []
-  if (sources.length === 0) return new Loaded({ start: Math.floor(Date.now() / 3600_000) * 3600, pmStepHours: PM_STEP, cells: [], plumes: [] }, { missing })
+  if (sources.length === 0) return new Loaded({ start: Math.floor(Date.now() / 3600_000) * 3600, pmStepHours: PM_STEP, cells: [], plumes: [] }, { missing, retryInSec: retryFor(missing) })
 
   const points = gridAround(sources)
   const sourcePoints: [number, number][] = sources.map((s) => [round(s.lat, 2), round(s.lon, 2)])
@@ -268,5 +272,5 @@ export async function loadSmoke(): Promise<Loaded<Smoke>> {
     }
   })
 
-  return new Loaded({ start, pmStepHours: PM_STEP, cells, plumes }, { missing, retryInSec: missing.length > 0 ? 600 : undefined })
+  return new Loaded({ start, pmStepHours: PM_STEP, cells, plumes }, { missing, retryInSec: retryFor(missing) })
 }

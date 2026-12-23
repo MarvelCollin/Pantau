@@ -1,11 +1,12 @@
 import { mergeGroups } from './satellites.js'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import { volcanoSnapshot } from '../snapshots/volcanoes.js'
-import { readingTimes } from './air.js'
+import { ispuOf, readingTimes } from './air.js'
+import { loadFireCrews } from './fireCrews.js'
 import { parseFires } from './fires.js'
 import { parseMagmaMarkers, parseMagmaSession } from './magma.js'
-import { englishPlace } from './quakes.js'
+import { englishPlace, fromBmkg, mergeQuakes, type Quake } from './quakes.js'
 import { areVolcanoesValid, toVolcanoes, type Volcano } from './volcanoes.js'
 
 const HEADER = 'latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,satellite,confidence,version,bright_ti5,frp,daynight'
@@ -92,4 +93,53 @@ test('satellite groups merge without repeats or objects that have no valid time'
   const item = (id: number, name: string, epoch = '2026-12-22T10:00:00.000000') => ({ NORAD_CAT_ID: id, OBJECT_NAME: name, EPOCH: epoch })
   const merged = mergeGroups([[item(25544, 'ISS (ZARYA)'), item(1, 'BROKEN', '')], [item(25544, 'ISS (ZARYA)'), item(20580, 'HST')]])
   assert.deepEqual(merged.map((o) => o.OBJECT_NAME), ['ISS (ZARYA)', 'HST'])
+})
+
+test('a station without a reading is not shown as clean air', () => {
+  for (const empty of [{}, { nilai: null, val: null }, { nilai: '', val: ' ' }, { nilai: '-' }, { nilai: '-1' }]) assert.equal(ispuOf(empty), undefined)
+  assert.equal(ispuOf({ nilai: '0' }), 0)
+  assert.equal(ispuOf({ nilai: '', val: '87' }), 87)
+  assert.equal(ispuOf({ nilai: 1169 }), 1169)
+})
+
+test('one BMKG quake replaces one USGS quake, an aftershock a minute later stays', () => {
+  const quake = (id: string, source: Quake['source'], sec: number, lat = -8): Quake => ({ id, source, time: sec * 1000, lat, lon: 115, mag: 6, depthKm: 10, place: '' })
+  const main = quake('bmkg', 'BMKG', 1000)
+  const merged = mergeQuakes([main], [quake('aftershock', 'USGS', 1070, -8.2), quake('same', 'USGS', 997, -8.1), quake('far', 'USGS', 1001, -3)])
+  assert.deepEqual(merged.map((q) => q.id), ['aftershock', 'far', 'bmkg'])
+})
+
+test('the shake map points at the host that serves the picture', () => {
+  const quake = fromBmkg({
+    DateTime: '2026-12-22T22:52:10+00:00',
+    Coordinates: '-6.83,107.09',
+    Magnitude: '3.0',
+    Kedalaman: '9 km',
+    Wilayah: 'Pusat gempa berada di darat 5 km Barat Daya Kab. Cianjur',
+    Shakemap: '20261223055210.mmi.jpg',
+  })
+  assert.equal(quake?.shakemap, 'https://cdn.bmkg.go.id/20261223055210.mmi.jpg')
+})
+
+test('crew reports do not wait for every batch when the height service is down', async () => {
+  const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10)
+  const reports = Array.from({ length: 450 }, (_, i) => ({
+    geometry: { coordinates: [110 + i / 1000, -2] },
+    properties: { nama_daops: 'DAOPS TANPA POS', tanggal: today, tanggal_lpr: today, lokasi: 'x' },
+  }))
+  let heightCalls = 0
+  const fetchMock = mock.method(globalThis, 'fetch', async (input: string) => {
+    if (input.includes('/elevation')) {
+      heightCalls++
+      return new Response('', { status: 429 })
+    }
+    return Response.json({ data: { features: input.includes('/groundcheck') ? reports : [] } })
+  })
+  try {
+    const loaded = await loadFireCrews()
+    assert.equal(loaded.value.reports.length, 450)
+    assert.equal(heightCalls, 1)
+  } finally {
+    fetchMock.mock.restore()
+  }
 })

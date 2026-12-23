@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mock, test } from 'node:test'
-import { cacheControl, createCache, isLastKnownGood, Loaded } from './cache.js'
+import { cacheControl, createCache, isLastKnownGood, Loaded, type CacheEntry } from './cache.js'
 import { UpstreamError, withRetry } from './http.js'
 import { memoryStore, withLastGood } from './lastGood.js'
 import { Lru } from './lru.js'
 import { patientRequest } from './patientHttp.js'
-import { createLimiter } from './queue.js'
+import { createLimiter, QueueFullError } from './queue.js'
 import { sleep } from './time.js'
 
 const policy = { ttl: 10, swr: 10, sie: 1000 }
@@ -224,4 +224,74 @@ test('patient requests carry body and cookies and give up at the total limit', a
     server.closeAllConnections()
     server.close()
   }
+})
+
+test('a dead source without a copy is asked once, then rests, and longer when it says so', async () => {
+  mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  try {
+    for (const [retryAfterSec, restMs] of [
+      [undefined, 5_000],
+      [60, 60_000],
+      [82_143, 120_000],
+    ] as const) {
+      const cache = createCache(5)
+      let loads = 0
+      const ask = () =>
+        cache('k', policy, async () => {
+          loads++
+          throw new UpstreamError('x', 429, retryAfterSec)
+        })
+      const start = Date.now()
+      await assert.rejects(ask(), UpstreamError)
+      await assert.rejects(ask(), UpstreamError)
+      mock.timers.setTime(start + restMs - 1)
+      await assert.rejects(ask(), UpstreamError)
+      assert.equal(loads, 1)
+      mock.timers.setTime(start + restMs)
+      await assert.rejects(ask(), UpstreamError)
+      assert.equal(loads, 2)
+    }
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('a copy that is already old gets only the time it has left at the edge', () => {
+  mock.timers.enable({ apis: ['Date'], now: 10_000_000 })
+  try {
+    const quakes = { ttl: 120, swr: 240, sie: 3600 }
+    const seconds = (header: string, name: string) => Number(new RegExp(`${name}=(\\d+)`).exec(header)?.[1])
+    for (const [age, status] of [
+      [0, 'MISS'],
+      [90, 'HIT'],
+      [200, 'STALE'],
+      [359, 'STALE'],
+    ] as const) {
+      const loadedAt = Date.now() - age * 1000
+      const entry: CacheEntry<number> = { value: 1, fetchedAt: loadedAt, loadedAt, stale: false, missing: [] }
+      const header = cacheControl(quakes, { entry, status })
+      const oldest = age + seconds(header, 's-maxage') + seconds(header, 'stale-while-revalidate')
+      assert.ok(oldest <= 360, `${status} at ${age}: ${oldest}`)
+    }
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('a job that waits too long leaves the queue and does not take a slot', async () => {
+  const limited = createLimiter(1)
+  let ran = false
+  const busy = limited(() => sleep(40))
+  await assert.rejects(
+    limited(
+      async () => {
+        ran = true
+      },
+      { maxWaitMs: 5 },
+    ),
+    QueueFullError,
+  )
+  await busy
+  assert.equal(await limited(async () => 7), 7)
+  assert.equal(ran, false)
 })

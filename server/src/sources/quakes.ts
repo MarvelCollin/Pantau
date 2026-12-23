@@ -41,6 +41,7 @@ interface UsgsFeed {
 }
 
 const BMKG = 'https://data.bmkg.go.id/DataMKG/TEWS/'
+const BMKG_SHAKEMAP = 'https://cdn.bmkg.go.id/'
 const REGION = { south: -20, north: 15, west: 85, east: 155 }
 
 const directions: Record<string, string> = {
@@ -90,7 +91,7 @@ function englishTsunami(potensi?: string): string | undefined {
   return potensi
 }
 
-function fromBmkg(q: BmkgQuake): Quake | null {
+export function fromBmkg(q: BmkgQuake): Quake | null {
   const [lat, lon] = q.Coordinates.split(',').map(Number)
   const time = Date.parse(q.DateTime)
   const mag = Number(q.Magnitude)
@@ -106,7 +107,7 @@ function fromBmkg(q: BmkgQuake): Quake | null {
     place: englishPlace(q.Wilayah),
     felt: q.Dirasakan,
     tsunami: englishTsunami(q.Potensi),
-    shakemap: q.Shakemap ? BMKG + q.Shakemap : undefined,
+    shakemap: q.Shakemap ? BMKG_SHAKEMAP + q.Shakemap : undefined,
   }
 }
 
@@ -137,6 +138,22 @@ async function usgs(): Promise<Quake[]> {
     }))
 }
 
+const SAME_QUAKE_MS = 120_000
+const SAME_QUAKE_KM = 150
+
+export function mergeQuakes(local: Quake[], world: Quake[]): Quake[] {
+  const pairs = world
+    .flatMap((u) => local.map((b) => ({ u, b, gapMs: Math.abs(b.time - u.time), km: distanceKm(b, u) })))
+    .filter(({ gapMs, km }) => gapMs < SAME_QUAKE_MS && km < SAME_QUAKE_KM)
+    .sort((x, y) => x.gapMs - y.gapMs)
+  const matched = new Set<Quake>()
+  for (const { u, b } of pairs) {
+    if (matched.has(u) || matched.has(b)) continue
+    matched.add(u).add(b)
+  }
+  return [...local, ...world.filter((u) => !matched.has(u))].sort((a, b) => b.time - a.time)
+}
+
 export async function loadQuakes(): Promise<Loaded<Quake[]>> {
   const results = await Promise.allSettled([
     bmkgFile('autogempa.json'),
@@ -159,13 +176,5 @@ export async function loadQuakes(): Promise<Loaded<Quake[]>> {
   const usgsList = (results[3].status === 'fulfilled' ? results[3].value : []).filter(
     (u) => u.lat >= REGION.south && u.lat <= REGION.north && u.lon >= REGION.west && u.lon <= REGION.east,
   )
-  const local = [...bmkg.values()]
-  const merged = [
-    ...local,
-    ...usgsList.filter((u) => !local.some((b) => Math.abs(b.time - u.time) < 120_000 && distanceKm(b, u) < 150)),
-  ]
-  return new Loaded(
-    merged.sort((a, b) => b.time - a.time),
-    { missing, retryInSec: missing.length > 0 ? 45 : undefined },
-  )
+  return new Loaded(mergeQuakes([...bmkg.values()], usgsList), { missing, retryInSec: missing.length > 0 ? 45 : undefined })
 }

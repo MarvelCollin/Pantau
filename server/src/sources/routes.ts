@@ -1,3 +1,4 @@
+import { waitUntil } from '@vercel/functions'
 import { createCache } from '../lib/cache.js'
 import { fetchText, round, UpstreamError } from '../lib/http.js'
 import { settledWithin } from '../lib/time.js'
@@ -171,6 +172,7 @@ export function withRoute<T extends Enrichable>(flight: T, stops: Airport[] | un
 
 export async function attachRoutes<T extends Enrichable>(flights: T[], budgetMs: number): Promise<T[]> {
   const search = findStops(flights)
+  waitUntil(search)
   if (!(await settledWithin(search, budgetMs))) return flights
   const stops = await search
   return flights.map((f) => withRoute(f, f.callsign ? stops.get(f.callsign) : undefined))

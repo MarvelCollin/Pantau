@@ -22,8 +22,8 @@ interface AqmsFeature {
     kota?: string
     provinsi?: string
     waktu?: string
-    nilai?: string | number
-    val?: string | number
+    nilai?: string | number | null
+    val?: string | number | null
     cat?: string
   }
 }
@@ -81,6 +81,12 @@ function categoryFor(ispu: number): AirCategory {
   return 'hazardous'
 }
 
+export function ispuOf(p: { nilai?: string | number | null; val?: string | number | null } | undefined): number | undefined {
+  const raw = [p?.nilai, p?.val].map((v) => String(v ?? '').trim()).find((v) => v !== '')
+  const ispu = Number(raw)
+  return raw !== undefined && Number.isFinite(ispu) && ispu >= 0 ? ispu : undefined
+}
+
 const localClocks = new Set<string>()
 
 export async function loadAir(): Promise<AirStation[]> {
@@ -91,8 +97,8 @@ export async function loadAir(): Promise<AirStation[]> {
   for (const { geometry, properties: p } of body.features) {
     const lon = Number(geometry?.coordinates?.[0])
     const lat = Number(geometry?.coordinates?.[1])
-    const ispu = Number(p?.nilai ?? p?.val)
-    if (!p || !Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(ispu) || ispu < 0) continue
+    const ispu = ispuOf(p)
+    if (!p || !Number.isFinite(lat) || !Number.isFinite(lon) || ispu === undefined) continue
     const id = `${round(lat, 4)},${round(lon, 4)}`
     if (!stations.has(id)) stations.set(id, { p, lat, lon, ispu })
   }

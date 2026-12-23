@@ -46,6 +46,7 @@ function parseReport(text: string): MagmaVar {
 
 export async function loadVolcanoReport(code: string): Promise<VolcanoReport> {
   const { page } = await magmaPage()
+  if (page.markers && !page.markers.some((m) => m.ga_code === code)) throw new UnknownItemError('MAGMA')
   if (!page.session) throw new UpstreamError('MAGMA', 502)
   const res = await magmaRequest(page.session.url, {
     method: 'POST',

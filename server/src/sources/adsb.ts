@@ -40,6 +40,8 @@ export interface AircraftPicture {
 const RADIUS_NM = 250
 const REQUEST = { timeoutMs: 6000, retry: false }
 const limited = createLimiter(2)
+const CELL_WAIT_MS = 10_000
+const REGION_WAIT_MS = 30_000
 
 const LOL_RATE_COOLDOWN_MS = 120_000
 const LOL_ERROR_COOLDOWN_MS = 30_000
@@ -125,7 +127,7 @@ function fiUrl(lat: number, lon: number): string {
 }
 
 export function loadPicture(lat: number, lon: number, urgent: boolean): Promise<AircraftPicture> {
-  return limited(() => pictureDirect(lat, lon), { urgent })
+  return limited(() => pictureDirect(lat, lon), { urgent, maxWaitMs: urgent ? CELL_WAIT_MS : REGION_WAIT_MS })
 }
 
 export async function militaryHexes(): Promise<Set<string> | null> {
