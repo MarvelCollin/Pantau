@@ -18,7 +18,7 @@ A live map of Indonesia built only from free public data. Flights, ships, satell
 | Layer | Source | Detail panel |
 |---|---|---|
 | Flights | adsb.lol, adsb.fi | Airline, planned route with progress and arrival estimate, altitude, speed, trail, aircraft photo, follow or ride along in 3D |
-| Ships | aisstream.io | Vessel type, speed, course, destination, trail |
+| Ships | Open Waters AIS | Vessel type, speed, course, destination, trail |
 | Satellites | CelesTrak | Height, speed, orbit time, height range, inclination, past and future ground track |
 | Earthquakes | BMKG, USGS | Magnitude, depth, felt reports, tsunami note, other quakes nearby |
 | Volcanoes | MAGMA ESDM | Alert level, the mountain in 3D, latest observation report, seismic counts, photo, advice |
@@ -28,7 +28,7 @@ A live map of Indonesia built only from free public data. Flights, ships, satell
 | Fire crews | SiPongi+ Kemenhut | Manggala Agni field posts, firefighting reports with area put out, ground check findings, field notes |
 | Citizen reports | PetaBencana | Report text, photo, flood depth |
 | Air quality | SiPongi+ AQMS | Hourly ISPU per station with category, health advice and nearest other stations |
-| Rain radar and weather | RainViewer, Open-Meteo | Radar loop, current weather, air quality and the next 12 hours for any point you tap |
+| Rain radar and weather | RainViewer, Open-Meteo | Radar loop, current weather, air quality and the next 12 hours for any point you tap, plus the nearest hotspot and passing smoke in the Fire view |
 | Cameras | Jogja City, Bina Marga, LTA Singapore | 152 live city cameras in Yogyakarta, national road streams and Singapore snapshots, nearby cameras |
 
 Every view has its own link, so the layers you turned on, the map position and the selected item can be shared.
@@ -37,8 +37,9 @@ Every view has its own link, so the layers you turned on, the map position and t
 
 * The map fills the screen. Everything else is one panel: a sheet with three heights on a phone, a floating side panel on a laptop.
 * **In Indonesia now** ranks the news: tsunami warnings, eruptions, strong or felt earthquakes, bad air, large fires, floods and aircraft emergencies. The rules are in `web/src/now/stories.ts`.
+* Urgent warnings (a possible tsunami, a strong or damaging quake, a volcano at level 4, an aircraft emergency) show on top of every page and in the tab title until you have seen them.
 * Choosing something never hides it. One camera (`web/src/map/camera.ts`) knows which part of the map is free and keeps the item inside it.
-* Search takes places, flights, airports, volcanoes, cameras and everyday Indonesian words such as gempa or banjir, with typos.
+* Search takes places, flights, airports, volcanoes, cameras, landmarks, routes such as "jakarta ke bali" and everyday Indonesian words such as gempa or banjir, with typos.
 * Radar and smoke share one time player.
 * Volcanoes rise in real 3D relief with a slow circling camera. Planes can be followed, or ridden along with as 3D models at their true height.
 * An airport opens a live arrivals and departures list, next landing first.
@@ -79,7 +80,7 @@ npm run dev
 
 Open http://localhost:5173/pantau/. The API runs on http://localhost:8787 and Vite forwards `/pantau/api` to it.
 
-Ships need a free key from [aisstream.io](https://aisstream.io). Sign in with GitHub, create a key, and put it in `.env` as `AIS_STREAM_KEY`. aisstream.io says its service ends on 31 December 2026. `AIS_STREAM_URL` lets you point the ship layer at another feed that speaks the same protocol. Every other layer works without a key.
+No layer needs a key. Ships come from [Open Waters AIS](https://openwaters.io/ais/), a volunteer network that today hears ships around Surabaya, Batam and Singapore. A free token in `OPEN_WATERS_TOKEN` raises its request limit, which helps when your server shares its address with others.
 
 ## Deploying
 
@@ -90,7 +91,7 @@ The project runs on the free Vercel Hobby plan.
 * Pushes that only change Markdown files skip the build.
 * `marvelcollin.com/pantau` is served by a rewrite in the main site's project that points to this project.
 
-To deploy your own copy, import the repo in Vercel, keep the framework set to "Other" (`vercel.json` sets the rest), and add `AIS_STREAM_KEY` if you want ships. Then open `/pantau/` on your deployment.
+To deploy your own copy, import the repo in Vercel, keep the framework set to "Other" (`vercel.json` sets the rest). Then open `/pantau/` on your deployment.
 
 ## Caching and free tier use
 
@@ -127,4 +128,4 @@ npm run typecheck   type check both
 
 ## Credits
 
-Data from BMKG, MAGMA ESDM, NASA FIRMS, PetaBencana, adsb.lol, adsb.fi, adsbdb, Planespotters, aisstream.io, CelesTrak, RainViewer, Open-Meteo, BigDataCloud, Bina Marga, LTA Singapore, OpenFreeMap, OpenStreetMap contributors, Terrain Tiles by Mapzen and AWS, Mapterhorn and Natural Earth. Data can be late or wrong. For emergencies follow BMKG, BNPB and local authorities.
+Data from BMKG, MAGMA ESDM, NASA FIRMS, PetaBencana, adsb.lol, adsb.fi, adsbdb, Planespotters, Open Waters AIS, CelesTrak, RainViewer, Open-Meteo, BigDataCloud, Bina Marga, LTA Singapore, OpenFreeMap, OpenStreetMap contributors, Terrain Tiles by Mapzen and AWS, Mapterhorn and Natural Earth. Data can be late or wrong. Ship data contains information from the Open Waters AIS volunteer database, available under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/). For emergencies follow BMKG, BNPB and local authorities.

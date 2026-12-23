@@ -13,7 +13,7 @@ import { loadFireCrews } from './sources/fireCrews.js'
 import { loadAir } from './sources/air.js'
 import { loadCameras, resolveStream } from './sources/cameras.js'
 import { loadSatellites, SATELLITE_POLICY } from './sources/satellites.js'
-import { aisFeed, loadShips, SHIP_POLICY } from './sources/ships.js'
+import { loadShips, SHIP_POLICY } from './sources/ships.js'
 
 const cellQuery = z.object({
   lat: z.string().trim().min(1).pipe(z.coerce.number<string>().min(-85).max(85)),
@@ -21,7 +21,7 @@ const cellQuery = z.object({
 })
 
 export function registerRoutes(app: Hono) {
-  app.get('/quakes', (c) => serve(c, 'quakes', { ttl: 120, swr: 240, sie: 3600 }, loadQuakes))
+  app.get('/quakes', (c) => serve(c, 'quakes', { ttl: 60, swr: 60, sie: 3600 }, loadQuakes))
 
   app.get('/flights/photo', (c) => {
     const hex = (c.req.query('hex') ?? '').toLowerCase()
@@ -53,14 +53,7 @@ export function registerRoutes(app: Hono) {
 
   app.get('/satellites', (c) => serve(c, 'satellites', SATELLITE_POLICY, loadSatellites))
 
-  app.get('/ships', (c) => {
-    const feed = aisFeed()
-    if (!feed) {
-      c.header('Cache-Control', 'public, max-age=300, s-maxage=300')
-      return c.json({ error: 'needs_key' }, 503)
-    }
-    return serve(c, 'ships', SHIP_POLICY, () => loadShips(feed))
-  })
+  app.get('/ships', (c) => serve(c, 'ships', SHIP_POLICY, () => loadShips()))
 
   app.get('/cameras', (c) => serve(c, 'cameras', { ttl: 240, swr: 600, sie: 86400 }, loadCameras))
 

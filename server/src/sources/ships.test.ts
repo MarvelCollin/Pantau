@@ -1,103 +1,66 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
-import http from 'node:http'
-import type { AddressInfo } from 'node:net'
-import type { Duplex } from 'node:stream'
 import { test } from 'node:test'
-import { UpstreamError } from '../lib/http.js'
-import { aisFeed, applyMessage, collect, type AisMessage, type Ship } from './ships.js'
+import { FREE_AREA, PORT_WATERS, SHIP_KEEP_MS, shipsUrl, toFleet, toShip, type VesselFeature } from './ships.js'
 
-const now = Date.parse('2026-12-23T01:00:10Z')
+const now = Date.parse('2026-12-23T01:20:00Z')
 
-function report(body: Record<string, unknown>, meta: Partial<AisMessage['MetaData']> = {}, type = 'PositionReport'): AisMessage {
-  return {
-    MessageType: type,
-    MetaData: { MMSI: 525000001, ShipName: 'KM TEST  ', latitude: -6, longitude: 106.8, time_utc: '2026-12-23 01:00:00.123456789 +0000 UTC', ...meta },
-    Message: { [type]: body },
-  }
+function vessel(properties: Record<string, unknown> = {}, coordinates: unknown[] = [112.719255, -7.206095]): VesselFeature {
+  return { geometry: { coordinates }, properties: { mmsi: 525000111, source: 'station:ed25519:abc', seen: '2026-12-23T01:19:00Z', ...properties } }
 }
 
-function single(msg: AisMessage): Ship | undefined {
-  const fleet = new Map<number, Ship>()
-  applyMessage(fleet, msg, now)
-  return [...fleet.values()][0]
-}
-
-test('a normal report keeps old and new names and the ms of its time', () => {
-  const ship = single(report({ Sog: 12.4, Cog: 88.1, TrueHeading: 90, NavigationalStatus: 0 }))
-  assert.deepEqual(
-    [ship?.name, ship?.speed, ship?.sog, ship?.course, ship?.cog, ship?.heading, ship?.status],
-    ['KM TEST', 12.4, 12.4, 88.1, 88.1, 90, 0],
-  )
-  assert.equal(ship?.fixAt, Date.parse('2026-12-23T01:00:00.123Z'))
-  assert.equal(ship?.time, ship?.fixAt)
+test('a vessel keeps its facts and a name without double spaces', () => {
+  const ship = toShip(vessel({ name: 'KM SARANA  ANUGRAH ', sog: 7.4, cog: 33.9, heading: 35, nav_status: 0, type: 70, destination: 'SURABAYA', callsign: 'YBMA' }), now)
+  assert.deepEqual(ship, {
+    mmsi: 525000111,
+    name: 'KM SARANA ANUGRAH',
+    lat: -7.20609,
+    lon: 112.71926,
+    speed: 7.4,
+    course: 33.9,
+    heading: 35,
+    sog: 7.4,
+    cog: 33.9,
+    status: 0,
+    shipType: 70,
+    destination: 'SURABAYA',
+    callsign: 'YBMA',
+    fixAt: Date.parse('2026-12-23T01:19:00Z'),
+    time: Date.parse('2026-12-23T01:19:00Z'),
+  })
 })
 
-test('the AIS "not available" values become null and zero stays zero', () => {
-  const unknown = single(report({ Sog: 102.3, Cog: 360, TrueHeading: 511, NavigationalStatus: 15 }))
-  assert.deepEqual([unknown?.speed, unknown?.course, unknown?.heading, unknown?.sog, unknown?.cog, unknown?.status], [null, null, null, undefined, undefined, undefined])
-  const still = single(report({ Sog: 0, Cog: 0, TrueHeading: 0 }))
+test('missing and "not available" values become null and zero stays zero', () => {
+  const bare = toShip(vessel(), now)
+  assert.deepEqual([bare?.speed, bare?.course, bare?.heading, bare?.status, bare?.shipType], [null, null, null, undefined, undefined])
+  const unknown = toShip(vessel({ sog: 102.3, cog: 360, heading: 511, nav_status: 15, type: 0 }), now)
+  assert.deepEqual([unknown?.speed, unknown?.course, unknown?.heading, unknown?.status, unknown?.shipType], [null, null, null, undefined, undefined])
+  const still = toShip(vessel({ sog: 0, cog: 0, heading: 0 }), now)
   assert.deepEqual([still?.speed, still?.course, still?.heading], [0, 0, 0])
 })
 
-test('impossible positions are rejected', () => {
-  for (const meta of [{ latitude: 91 }, { longitude: 181 }, { latitude: 0, longitude: 0 }, { latitude: NaN }, { MMSI: 0 }]) assert.equal(single(report({ Sog: 1 }, meta)), undefined)
+test('only suppliers whose data may be passed on are kept', () => {
+  for (const source of ['aishub', 'aisstream', 'aishub:1', undefined]) assert.equal(toShip(vessel({ source }), now), null)
+  for (const source of ['udp', 'mmsi:1', 'station:x']) assert.ok(toShip(vessel({ source }), now))
 })
 
-test('static data adds the name without moving a known ship, and an older report never wins', () => {
-  const fleet = new Map<number, Ship>()
-  applyMessage(fleet, report({ Sog: 5, Cog: 10 }), now)
-  applyMessage(fleet, report({ Type: 70, Destination: 'JAKARTA ' }, { latitude: 1, time_utc: '2026-12-23 01:00:05 +0000 UTC' }, 'ShipStaticData'), now)
-  applyMessage(fleet, report({ Sog: 9 }, { latitude: 2, time_utc: '2026-12-23 00:59:00 +0000 UTC' }), now)
-  const ship = fleet.get(525000001)
-  assert.deepEqual([ship?.lat, ship?.speed, ship?.shipType, ship?.destination], [-6, 5, 70, 'JAKARTA'])
+test('impossible positions, unknown times and old reports are rejected', () => {
+  for (const at of [[112, 91], [181, 0], [0, 0], [], [null, null]]) assert.equal(toShip(vessel({}, at), now), null)
+  for (const seen of [undefined, 'soon', new Date(now - SHIP_KEEP_MS - 1000).toISOString()]) assert.equal(toShip(vessel({ seen }), now), null)
+  assert.equal(toShip(vessel({ mmsi: 0 }), now), null)
+  assert.equal(toShip({ geometry: null, properties: null }, now), null)
+  assert.equal(toShip(vessel({ seen: new Date(now + 60_000).toISOString() }), now)?.fixAt, now)
 })
 
-test('feed address and key come from the environment and the old key name still works', () => {
-  assert.equal(aisFeed({}), null)
-  assert.deepEqual(aisFeed({ AISSTREAM_KEY: 'k' }), { url: 'wss://stream.aisstream.io/v0/stream', key: 'k', source: 'aisstream.io' })
-  assert.deepEqual(aisFeed({ AIS_STREAM_URL: 'wss://ais.example.org/v0', AIS_STREAM_KEY: 'n', AISSTREAM_KEY: 'k' }), {
-    url: 'wss://ais.example.org/v0',
-    key: 'n',
-    source: 'ais.example.org',
-  })
+test('a ship in two boxes appears once with its newest report, newest ship first', () => {
+  const fleet = toFleet([vessel({ sog: 9 }), vessel({ sog: 4, seen: '2026-12-23T01:10:00Z' }), vessel({ mmsi: 2, seen: '2026-12-23T01:19:30Z' })], now)
+  assert.deepEqual(fleet.map((s) => [s.mmsi, s.speed]), [[2, null], [525000111, 9]])
 })
 
-function frame(text: string): Buffer {
-  const body = Buffer.from(text)
-  const head = body.length < 126 ? Buffer.from([0x82, body.length]) : Buffer.from([0x82, 126, body.length >> 8, body.length & 255])
-  return Buffer.concat([head, body])
-}
-
-async function withFeed(messages: string[], run: (url: string) => Promise<void>) {
-  const server = http.createServer()
-  const sockets: Duplex[] = []
-  server.on('upgrade', (req, socket) => {
-    sockets.push(socket)
-    const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
-    socket.once('data', () => messages.forEach((m) => socket.write(frame(m))))
-    socket.on('error', () => undefined)
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  try {
-    await run(`ws://127.0.0.1:${(server.address() as AddressInfo).port}`)
-  } finally {
-    for (const socket of sockets) socket.destroy()
-    server.close()
-  }
-}
-
-test('a listen with ships resolves, an empty or refused one rejects', async () => {
-  await withFeed([JSON.stringify(report({ Sog: 3 }))], async (url) => {
-    const fleet = new Map<number, Ship>()
-    await collect({ url, key: 'k', source: 'test' }, fleet, 300)
-    assert.equal(fleet.size, 1)
-  })
-  await withFeed([], async (url) => {
-    await assert.rejects(collect({ url, key: 'k', source: 'test' }, new Map(), 150), (e) => e instanceof UpstreamError && e.status === 504)
-  })
-  await withFeed([JSON.stringify({ error: 'Api Key Is Not Valid' })], async (url) => {
-    await assert.rejects(collect({ url, key: 'k', source: 'test' }, new Map(), 1000), (e) => e instanceof UpstreamError && e.status === 401)
-  })
+test('all waters together fit the free area and every box is well formed', () => {
+  const area = PORT_WATERS.reduce((sum, [south, west, north, east]) => {
+    assert.ok(south < north && west < east)
+    return sum + (north - south) * (east - west)
+  }, 0)
+  assert.ok(area <= FREE_AREA, `${area}`)
+  assert.equal(new URL(shipsUrl()).searchParams.getAll('bbox').length, PORT_WATERS.length)
 })
