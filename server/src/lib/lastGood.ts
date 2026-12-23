@@ -29,10 +29,11 @@ export interface LastGoodOptions<T> {
   isValid: (items: T) => boolean
   patienceMs: number
   retryInSec: number
+  maxAgeMs?: number
 }
 
 export async function withLastGood<T>(load: () => Promise<GoodCopy<T>>, options: LastGoodOptions<T>): Promise<Loaded<T>> {
-  const { source, store, isValid, patienceMs, retryInSec } = options
+  const { source, store, isValid, patienceMs, retryInSec, maxAgeMs = Infinity } = options
 
   const refresh = async () => {
     const fresh = await load()
@@ -46,7 +47,7 @@ export async function withLastGood<T>(load: () => Promise<GoodCopy<T>>, options:
   const job = refresh()
   job.catch(() => undefined)
   const copy = await store.read().catch(() => undefined)
-  if (!copy || !isValid(copy.items)) return job
+  if (!copy || !isValid(copy.items) || Date.now() - copy.fetchedAt > maxAgeMs) return job
 
   const lastKnown = new Loaded(copy.items, { fetchedAt: copy.fetchedAt, stale: true, retryInSec })
   if (!(await settledWithin(job, patienceMs))) {

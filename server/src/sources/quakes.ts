@@ -1,6 +1,7 @@
 import { Loaded } from '../lib/cache.js'
 import { distanceKm } from '../lib/geo.js'
 import { fetchJson, round, UpstreamError } from '../lib/http.js'
+import { memoryStore, withLastGood } from '../lib/lastGood.js'
 
 export interface Quake {
   id: string
@@ -13,6 +14,7 @@ export interface Quake {
   place: string
   felt?: string
   tsunami?: string
+  tsunamiRisk?: boolean
   shakemap?: string
   url?: string
 }
@@ -82,13 +84,28 @@ export function englishPlace(wilayah: string): string {
   return `${where}${m[2]} km ${direction} of ${place}`
 }
 
-function englishTsunami(potensi?: string): string | undefined {
-  if (!potensi) return undefined
-  const t = potensi.trim().toLowerCase()
-  if (t.startsWith('tidak berpotensi tsunami')) return 'No tsunami threat'
-  if (t.startsWith('berpotensi tsunami')) return 'Tsunami possible, follow BMKG and local authorities'
-  if (t.startsWith('gempa ini dirasakan')) return 'Felt by people, shared by BMKG as information'
-  return potensi
+const NO_TSUNAMI = 'No tsunami threat'
+const TSUNAMI_OVER = 'The tsunami warning has ended'
+const TSUNAMI_POSSIBLE = 'Tsunami possible, follow BMKG and local authorities'
+const FELT_ONLY = 'Felt by people, shared by BMKG as information'
+
+const absent = /\b(?:tidak|tak|tanpa|bukan|no|not)\b(?:\s+(?:ada|akan|ber\w*|menimbulkan|memicu|menyebabkan|mengakibatkan|memiliki|terjadi|terdeteksi|potensi|ancaman|bahaya|gelombang)){0,4}\s+tsunami\b|\btsunami\s+(?:tidak|nihil)\b/iu
+const over = /(?<!\b(?:belum|tidak|not)\s+(?:[\p{L}]+\s+)?)\b(?:berakhir|diakhiri|dicabut|dibatalkan|ended|cancell?ed)\b/iu
+const plainRisk = /^(?:gempa ini )?berpotensi tsunami$/i
+
+export function tsunamiNote(potensi?: string): Pick<Quake, 'tsunami' | 'tsunamiRisk'> {
+  const text = (potensi ?? '').replace(/\s+/g, ' ').trim()
+  if (!/tsunami/i.test(text)) return { tsunami: /dirasakan/i.test(text) ? FELT_ONLY : text || undefined, tsunamiRisk: false }
+  if (over.test(text)) return { tsunami: TSUNAMI_OVER, tsunamiRisk: false }
+  if (absent.test(text)) return { tsunami: NO_TSUNAMI, tsunamiRisk: false }
+  return { tsunami: plainRisk.test(text) ? TSUNAMI_POSSIBLE : `${TSUNAMI_POSSIBLE}. BMKG: ${text}`, tsunamiRisk: true }
+}
+
+function severity({ tsunami, tsunamiRisk }: Quake): number {
+  if (tsunamiRisk) return 4
+  if (tsunami === TSUNAMI_OVER) return 3
+  if (tsunami === NO_TSUNAMI) return 2
+  return tsunami ? 1 : 0
 }
 
 export function fromBmkg(q: BmkgQuake): Quake | null {
@@ -106,7 +123,7 @@ export function fromBmkg(q: BmkgQuake): Quake | null {
     depthKm: Number.parseFloat(q.Kedalaman) || 0,
     place: englishPlace(q.Wilayah),
     felt: q.Dirasakan,
-    tsunami: englishTsunami(q.Potensi),
+    ...tsunamiNote(q.Potensi),
     shakemap: q.Shakemap ? BMKG_SHAKEMAP + q.Shakemap : undefined,
   }
 }
@@ -134,47 +151,88 @@ async function usgs(): Promise<Quake[]> {
       depthKm: round(f.geometry.coordinates[2], 1),
       place: f.properties.place ?? 'Unknown area',
       tsunami: f.properties.tsunami ? 'Tsunami flag raised by USGS' : undefined,
+      tsunamiRisk: false,
       url: f.properties.url,
     }))
+}
+
+function pairUp(first: Quake[], second: Quake[], maxGapMs: number, maxKm: number): Map<Quake, Quake> {
+  const near = first
+    .flatMap((a) => second.map((b) => ({ a, b, gapMs: Math.abs(a.time - b.time) })))
+    .filter(({ a, b, gapMs }) => gapMs < maxGapMs && distanceKm(a, b) < maxKm)
+    .sort((x, y) => x.gapMs - y.gapMs)
+  const pairs = new Map<Quake, Quake>()
+  const taken = new Set<Quake>()
+  for (const { a, b } of near) {
+    if (pairs.has(a) || taken.has(b)) continue
+    pairs.set(a, b)
+    taken.add(b)
+  }
+  return pairs
+}
+
+const CORRECTED_MS = 60_000
+const CORRECTED_KM = 50
+
+export function joinBmkg(newestFirst: Quake[][]): Quake[] {
+  return newestFirst.reduce<Quake[]>((known, older) => {
+    const pairs = pairUp(known, older, CORRECTED_MS, CORRECTED_KM)
+    const joined = known.map((q) => {
+      const old = pairs.get(q)
+      if (!old) return q
+      const { tsunami, tsunamiRisk } = severity(old) > severity(q) ? old : q
+      return { ...q, felt: q.felt ?? old.felt, shakemap: q.shakemap ?? old.shakemap, tsunami, tsunamiRisk }
+    })
+    const used = new Set(pairs.values())
+    return [...joined, ...older.filter((q) => !used.has(q))]
+  }, [])
 }
 
 const SAME_QUAKE_MS = 120_000
 const SAME_QUAKE_KM = 150
 
 export function mergeQuakes(local: Quake[], world: Quake[]): Quake[] {
-  const pairs = world
-    .flatMap((u) => local.map((b) => ({ u, b, gapMs: Math.abs(b.time - u.time), km: distanceKm(b, u) })))
-    .filter(({ gapMs, km }) => gapMs < SAME_QUAKE_MS && km < SAME_QUAKE_KM)
-    .sort((x, y) => x.gapMs - y.gapMs)
-  const matched = new Set<Quake>()
-  for (const { u, b } of pairs) {
-    if (matched.has(u) || matched.has(b)) continue
-    matched.add(u).add(b)
-  }
+  const matched = pairUp(world, local, SAME_QUAKE_MS, SAME_QUAKE_KM)
   return [...local, ...world.filter((u) => !matched.has(u))].sort((a, b) => b.time - a.time)
 }
 
-export async function loadQuakes(): Promise<Loaded<Quake[]>> {
-  const results = await Promise.allSettled([
-    bmkgFile('autogempa.json'),
-    bmkgFile('gempaterkini.json'),
-    bmkgFile('gempadirasakan.json'),
-    usgs(),
-  ])
-  const ok = results.filter((r): r is PromiseFulfilledResult<Quake[]> => r.status === 'fulfilled')
-  if (ok.length === 0) throw (results[0] as PromiseRejectedResult).reason
-  const missing = [...new Set(results.flatMap((r, i) => (r.status === 'rejected' ? [i === 3 ? 'USGS' : 'BMKG'] : [])))]
+const KEEP_MS = 24 * 3600_000
+const RETRY_SEC = 45
 
-  const bmkg = new Map<string, Quake>()
-  for (const r of ok) {
-    for (const q of r.value) {
-      if (q.source !== 'BMKG') continue
-      const prev = bmkg.get(q.id)
-      bmkg.set(q.id, { ...prev, ...q, felt: q.felt ?? prev?.felt, shakemap: q.shakemap ?? prev?.shakemap, tsunami: q.tsunami ?? prev?.tsunami })
-    }
-  }
-  const usgsList = (results[3].status === 'fulfilled' ? results[3].value : []).filter(
-    (u) => u.lat >= REGION.south && u.lat <= REGION.north && u.lon >= REGION.west && u.lon <= REGION.east,
-  )
-  return new Loaded(mergeQuakes([...bmkg.values()], usgsList), { missing, retryInSec: missing.length > 0 ? 45 : undefined })
+function keepingLast(source: string, load: () => Promise<Quake[]>): () => Promise<Loaded<Quake[]>> {
+  const store = memoryStore<Quake[]>()
+  return () =>
+    withLastGood(async () => ({ items: await load(), fetchedAt: Date.now() }), {
+      source,
+      store,
+      isValid: (items) => items.length > 0,
+      patienceMs: 10_000,
+      retryInSec: RETRY_SEC,
+      maxAgeMs: KEEP_MS,
+    })
+}
+
+const bmkgFeeds = ['autogempa.json', 'gempaterkini.json', 'gempadirasakan.json'].map((file) => keepingLast('BMKG', () => bmkgFile(file)))
+const usgsFeed = keepingLast('USGS', usgs)
+
+export async function loadQuakes(): Promise<Loaded<Quake[]>> {
+  const results = await Promise.allSettled([...bmkgFeeds, usgsFeed].map((load) => load()))
+  const feeds = results.map((r, i) => ({ source: i < bmkgFeeds.length ? 'BMKG' : 'USGS', loaded: r.status === 'fulfilled' ? r.value : undefined }))
+  const answered = feeds.flatMap(({ loaded }) => (loaded ? [loaded] : []))
+  if (answered.length === 0) throw (results[0] as PromiseRejectedResult).reason
+  const missing = [...new Set(feeds.filter(({ loaded }) => !loaded || loaded.meta.stale).map(({ source }) => source))]
+
+  const bmkg = feeds
+    .flatMap(({ source, loaded }) => (source === 'BMKG' && loaded ? [loaded] : []))
+    .sort((a, b) => Number(a.meta.stale ?? false) - Number(b.meta.stale ?? false))
+  const world = (feeds[bmkgFeeds.length].loaded?.value ?? [])
+    .filter((u) => u.lat >= REGION.south && u.lat <= REGION.north && u.lon >= REGION.west && u.lon <= REGION.east)
+    .map((u) => ({ ...u, tsunamiRisk: missing.includes('BMKG') && u.tsunami !== undefined }))
+
+  return new Loaded(mergeQuakes(joinBmkg(bmkg.map(({ value }) => value)), world), {
+    fetchedAt: Math.max(...answered.map(({ meta }) => meta.fetchedAt ?? 0)),
+    stale: answered.every(({ meta }) => meta.stale),
+    missing,
+    retryInSec: missing.length > 0 ? RETRY_SEC : undefined,
+  })
 }
