@@ -113,6 +113,18 @@ export function planeTone(flight: Flight): 'air' | 'ground' | 'military' | 'emer
   return flight.ground ? 'ground' : 'air'
 }
 
+export const ROLLING_KT = 3
+
+export function movesAlong({ ground, speedKt, track }: Pick<Flight, 'ground' | 'speedKt' | 'track'>): boolean {
+  return typeof track === 'number' && (speedKt ?? 0) > (ground ? ROLLING_KT : 0)
+}
+
+export function stillText(flight: Pick<Flight, 'ground' | 'speedKt' | 'type' | 'category'>): string | undefined {
+  if (flight.speedKt === undefined || flight.speedKt > ROLLING_KT) return undefined
+  if (flight.ground) return 'Standing on the ground'
+  return planeShape({ ...flight, track: 0 }) === 'heli' ? 'Hovering' : 'Not moving'
+}
+
 export function servesAirport(flight: Flight, code: string): boolean {
   return flight.route?.from.code === code || flight.route?.to.code === code
 }

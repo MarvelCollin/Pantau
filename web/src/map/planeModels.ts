@@ -5,6 +5,7 @@ export interface PlaneModel {
   lon: number
   lat: number
   height: number
+  floor: number
   course: number
   climb: number
   build: Build
@@ -89,7 +90,7 @@ export class PlaneModels implements CustomLayerInterface {
   readonly renderingMode = '3d' as const
   private map: MapLibre | null = null
   private programs = new Map<string, Program>()
-  private meshes = new Map<Build | 'stem', { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number }>()
+  private meshes = new Map<Build | 'stem', { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number; belly: number }>()
   private models: PlaneModel[] = []
   private fadeFrom = performance.now()
   private leaving = false
@@ -127,7 +128,9 @@ export class PlaneModels implements CustomLayerInterface {
         gl.vertexAttribPointer(slot, size, gl.FLOAT, false, STRIDE, offset)
       }
       gl.bindVertexArray(null)
-      this.meshes.set(name, { vao, buffer, count: data.length / 7 })
+      let belly = 0
+      for (let i = 2; i < data.length; i += 7) belly = Math.max(belly, -data[i])
+      this.meshes.set(name, { vao, buffer, count: data.length / 7, belly })
     }
     for (const build of builds) load(build, buildPlane(build))
     load('stem', buildStem())
@@ -220,9 +223,10 @@ export class PlaneModels implements CustomLayerInterface {
       gl.uniform1f(at('u_alpha'), alpha)
       gl.uniform3f(at('u_color'), ...model.color)
       const plane = this.meshes.get(model.build)!
+      const height = Math.max(model.height, model.floor + plane.belly * size)
       gl.disable(gl.BLEND)
       gl.uniform1f(at('u_flat'), 0)
-      gl.uniform1f(at('u_base'), model.height)
+      gl.uniform1f(at('u_base'), height)
       gl.uniform3f(at('u_size'), size, size, size)
       gl.uniformMatrix3fv(at('u_turn'), false, turn(model.course, model.climb))
       gl.bindVertexArray(plane.vao)
@@ -233,12 +237,12 @@ export class PlaneModels implements CustomLayerInterface {
         gl.enable(gl.BLEND)
       }
       gl.drawArrays(gl.TRIANGLES, 0, plane.count)
-      if (model.height < size) continue
+      if (height - model.floor < size) continue
       const stem = this.meshes.get('stem')!
       gl.enable(gl.BLEND)
       gl.uniform1f(at('u_flat'), 1)
-      gl.uniform1f(at('u_base'), 0)
-      gl.uniform3f(at('u_size'), pixel, pixel, model.height - size * 0.06)
+      gl.uniform1f(at('u_base'), model.floor)
+      gl.uniform3f(at('u_size'), pixel, pixel, height - model.floor - size * 0.06)
       gl.uniformMatrix3fv(at('u_turn'), false, still)
       gl.bindVertexArray(stem.vao)
       gl.drawArrays(gl.TRIANGLES, 0, stem.count)

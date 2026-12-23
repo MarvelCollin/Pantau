@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import type { Feature } from 'geojson'
+import type { Map as MapLibre, RasterDEMTileSource } from 'maplibre-gl'
 import { AirplaneTilt, Cube } from '@phosphor-icons/react'
 import { getEnvelope, getJson } from '../lib/api'
 import { formatAgo, formatCoord, formatNumber } from '../lib/format'
@@ -19,14 +20,16 @@ import { useMotionLoop } from '../map/useMotionLoop'
 import { useRaised } from '../map/useRaised'
 import { usePalette } from '../map/usePalette'
 import { serverClock } from '../motion/clock'
-import { Tracker, frameInterval, metresPerPixel, type Fix } from '../motion/tracker'
+import { Tracker, frameInterval, metresPerPixel, type Fix, type Pose } from '../motion/tracker'
 import { useLayerOn, useSelectedId, useStore } from '../state/store'
 import { Actions, ActionButton, DetailHeader, ExternalLink, Facts, Gone, More, Notice, Photo, Section, Stats } from '../ui/Detail'
-import { aircraft, planeShape, planeTone, routeLabel, servesAirport, type Aircraft, type Flight, type RouteAirport } from './aircraft'
+import { aircraft, movesAlong, planeShape, planeTone, routeLabel, servesAirport, stillText, type Aircraft, type Flight, type RouteAirport } from './aircraft'
 import { airlineName, flightNumber } from './airlines'
 import { typeLabel } from './aircraftTypes'
 import { arrivalZone, durationText, minutesLeft, phaseOf, progressOf, smoothArrival, type FlightState, type Leg, type Phase } from './arrival'
 import { cellsFor } from './cells'
+import { lowGroundMetres } from './lowGround'
+import { drawnHeight, type Raised } from './planeHeight'
 import { TrailBook, trailLine } from './trails'
 import { distressOf } from './facts'
 import { useLayerStatus } from './useLayerStatus'
@@ -63,8 +66,10 @@ const DETAIL_OUT = 5.8
 const FADE_IN_MS = 300
 const TRAIL_MS = 15 * 60_000
 const EXAGGERATION = 1.35
+const HIGHEST_NEAR_GROUND_M = 7000
 const FASTEST_FRAME_MS = 24
 const LEAVE_MS = 350
+const GROUND_CHECK_MS = 250
 const UNSEEN_PIXELS = 4
 const MODEL_PIXELS = 46
 const CHOSEN_MODEL_PIXELS = 104
@@ -83,7 +88,7 @@ function channels(color: string): [number, number, number] {
 }
 
 const trails = new TrailBook()
-const tracker = new Tracker({ coastMs: 90_000, easeMs: 30_000, snapM: 2500 })
+const tracker = new Tracker({ coastMs: 90_000, easeMs: 30_000, snapM: 2500, arcMs: 20_000 })
 const arrivals = new Map<string, number>()
 
 export function useAircraftVersion(): number {
@@ -98,10 +103,21 @@ function toFix({ flight, at }: Aircraft): Fix {
     at,
     speed: (flight.speedKt ?? 0) * KNOT_MS,
     course: flight.track ?? undefined,
-    moving: !flight.ground && typeof flight.track === 'number' && (flight.speedKt ?? 0) > 0,
-    height: flight.ground ? 0 : (flight.altFt ?? 0) * FOOT_M,
+    moving: movesAlong(flight),
+    grounded: flight.ground,
+    height: flight.ground || flight.altFt === null ? undefined : flight.altFt * FOOT_M,
     climb: flight.ground || flight.altFt === null ? 0 : ((flight.vertFpm ?? 0) * FOOT_M) / 60,
   }
+}
+
+function raisedAt(map: MapLibre, pose: Pose): Raised {
+  const terrain = map.getTerrain()
+  const lift = terrain?.exaggeration ?? EXAGGERATION
+  const surface = terrain ? (map.queryTerrainElevation([pose.lon, pose.lat]) ?? 0) : 0
+  if (surface > 0) return drawnHeight(pose, { metres: surface / lift, relief: true, lift })
+  const template = map.getSource<RasterDEMTileSource>('terrain-dem')?.tiles?.[0]
+  const near = template && map.getZoom() >= MODELS_FROM_ZOOM && pose.height < HIGHEST_NEAR_GROUND_M
+  return drawnHeight(pose, { metres: near ? lowGroundMetres(template, pose.lon, pose.lat) : 0, relief: false, lift })
 }
 
 function useFlightFeeds(on: boolean) {
@@ -255,7 +271,7 @@ function FlightsLayer() {
   }, [map, on, raised, theme])
 
   const planes = useMemo<LayerSpec[]>(() => {
-    const height = raised ? ['*', ['get', 'alt'], EXAGGERATION] : 0
+    const height = raised ? ['get', 'up'] : 0
     const size = (scale: number) => ['interpolate', ['linear'], ['zoom'], 2, 0.42 * scale, 5, 0.6 * scale, 8, 0.82 * scale, 12, 1.05 * scale]
     const flat = { 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map' }
     return [
@@ -351,7 +367,7 @@ function FlightsLayer() {
       const features: Feature[] = []
       const solids: PlaneModel[] = []
       const inRelief = models.current !== null
-      let wait = 5000
+      let wait = raised ? GROUND_CHECK_MS : 5000
       const live = aircraft.live(now)
       const kept = selected ? aircraft.get(selected) : undefined
       if (kept && !live.includes(kept)) live.push(kept)
@@ -365,16 +381,17 @@ function FlightsLayer() {
         if (zoom > 5 && !inside && !mine) continue
         const silent = now - entry.heard
         const o = Math.min(1, pose.shownFor / FADE_IN_MS) * (silent > 45_000 ? Math.max(0.35, 1 - (silent - 45_000) / 60_000) : 1)
-        const alt = pose.height
+        const { floor, top } = raised ? raisedAt(map, pose) : { floor: 0, top: 0 }
         const at: LonLat = [pose.lon, pose.lat]
         const build = buildOf(f)
         if (inRelief && build)
           solids.push({
             lon: pose.lon,
             lat: pose.lat,
-            height: alt * EXAGGERATION,
+            height: top,
+            floor,
             course: pose.course,
-            climb: f.vertFpm && f.speedKt ? Math.max(-0.35, Math.min(0.35, (f.vertFpm / (f.speedKt * 101.27)) * 2)) : 0,
+            climb: f.vertFpm && f.speedKt ? (1 - pose.landed) * Math.max(-0.35, Math.min(0.35, (f.vertFpm / (f.speedKt * 101.27)) * 2)) : 0,
             build,
             color: paints[planeTone(f)] ?? paints.air,
             pixels: mine ? CHOSEN_MODEL_PIXELS : MODEL_PIXELS,
@@ -383,12 +400,12 @@ function FlightsLayer() {
         features.push({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: at },
-          properties: { id: f.hex, role: 'plane', shape: planeShape(f), tone: planeTone(f), course: pose.course, alt, solid: build !== undefined, o: Math.round(o * 100) / 100, label: nameOf(f), title: titleOf(f) },
+          properties: { id: f.hex, role: 'plane', shape: planeShape(f), tone: planeTone(f), course: pose.course, up: top, solid: build !== undefined, o: Math.round(o * 100) / 100, label: nameOf(f), title: titleOf(f) },
         })
         if (pose.shownFor < FADE_IN_MS) wait = Math.min(wait, 50)
-        if (!f.ground && f.speedKt && pose.age < 120_000) wait = Math.min(wait, frameInterval(f.speedKt * KNOT_MS, pose.lat, zoom))
+        if (pose.age < 120_000) wait = Math.min(wait, frameInterval(pose.pace, pose.lat, zoom))
         if (mine) {
-          features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'ring', alt, solid: build !== undefined } })
+          features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'ring', up: top, solid: build !== undefined } })
           const trail = trailLine(trails.get(f.hex), at, time - TRAIL_MS)
           pushTrail({ type: 'FeatureCollection', features: trail.length > 1 ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: trail }, properties: {} }] : [] })
           const lines: Feature[] = []
@@ -408,7 +425,7 @@ function FlightsLayer() {
       models.current?.set(solids)
       return Math.max(FASTEST_FRAME_MS, wait)
     },
-    [map, selected, filter, trip, paints, pushPath, pushTrail, pushPlanes],
+    [map, selected, filter, trip, paints, raised, pushPath, pushTrail, pushPlanes],
   )
   useMotionLoop(on, draw, `${version}|${selected}|${filter?.code}|${trip?.to.code}|${raised}|${theme}`)
 
@@ -424,7 +441,9 @@ function FlightsLayer() {
     camera.follow(
       () => {
         const pose = tracker.pose(selected, serverClock.now())
-        return pose && { at: [pose.lon, pose.lat], course: pose.course, up: pose.height * EXAGGERATION }
+        if (!pose) return undefined
+        const { floor, top } = raisedAt(map, pose)
+        return { at: [pose.lon, pose.lat], course: pose.course, up: top - floor }
       },
       () => useStore.getState().tilted,
       () => useStore.getState().setFollow('paused'),
@@ -453,6 +472,10 @@ const phaseText: Record<Phase, (trip?: Trip) => string> = {
   climbing: (t) => (t ? `Climbing out of ${t.from.city}` : 'Climbing'),
   cruising: (t) => (t ? `On the way to ${t.to.city}` : 'Cruising'),
   descending: (t) => (t ? `Descending into ${t.to.city}` : 'Descending'),
+}
+
+function nowText(f: Flight, trip?: Trip): string {
+  return stillText(f) ?? phaseText[phaseOf(stateOf(f), trip?.leg)](trip)
 }
 
 function TripBlock({ trip, flight, lost }: { trip: Trip; flight: Flight; lost: boolean }) {
@@ -556,12 +579,12 @@ function FlightDetail({ id }: { id: string }) {
     return () => clearTimeout(timer)
   }, [status])
 
-  if (!entry) return <Gone layer="flights" loading={on && !waited && status !== 'error'} what="This flight has landed or left the area." />
+  if (!entry) return <Gone layer="flights" loading={on && !waited && status !== 'error'} what="The signal of this aircraft is not received now." />
   const f = entry.flight
   const lost = aircraft.isLost(entry, now)
   const number = flightNumber(f.callsign)
   const airline = f.callsign ? airlineName(f.callsign) : undefined
-  const km = f.speedKt ? Math.round(f.speedKt * 1.852) : undefined
+  const km = f.speedKt !== undefined ? Math.round(f.speedKt * 1.852) : undefined
   const lands = arrivals.get(f.hex)
   const glance = f.ground
     ? undefined
@@ -579,7 +602,7 @@ function FlightDetail({ id }: { id: string }) {
       <DetailHeader layer="flights" kind={trip ? `Flight to ${trip.to.city}` : undefined} title={nameOf(f)} subtitle={[airline, typeLabel(f.type)].filter(Boolean).join(', ') || 'Unknown aircraft'} glance={lost ? undefined : glance} />
       {distressOf(f) && <Notice tone="danger">{distressOf(f)}.</Notice>}
       {lost && <Notice>Signal lost {formatAgo(entry.heard, now)}. {wentQuiet(f)}</Notice>}
-      {trip ? <TripBlock trip={trip} flight={f} lost={lost} /> : <p className={styles.soft}>{phaseText[phaseOf(stateOf(f))]()}. The route of this flight is not known.</p>}
+      {trip ? <TripBlock trip={trip} flight={f} lost={lost} /> : <p className={styles.soft}>{nowText(f)}. The route of this flight is not known.</p>}
       {!lost && (
         <Actions>
           <ActionButton primary pressed={follow === 'on'} onClick={() => setFollow(follow === 'on' ? 'off' : 'on')}>
@@ -602,14 +625,14 @@ function FlightDetail({ id }: { id: string }) {
       <Stats
         items={[
           { label: 'Altitude', value: f.ground ? 'Ground' : f.altFt !== null ? formatNumber(f.altFt) : 'Unknown', unit: f.ground || f.altFt === null ? undefined : 'ft', sub: f.altFt && !f.ground ? `${formatNumber(Math.round(f.altFt * FOOT_M))} m` : undefined },
-          { label: 'Speed', value: km !== undefined ? formatNumber(km) : 'Unknown', unit: km !== undefined ? 'km/h' : undefined, sub: f.speedKt ? `${f.speedKt} kt` : undefined },
+          { label: 'Speed', value: km !== undefined ? formatNumber(km) : 'Unknown', unit: km !== undefined ? 'km/h' : undefined, sub: f.speedKt !== undefined ? `${f.speedKt} kt` : undefined },
           { label: 'Climb', value: climb ? `${climb > 0 ? '+' : '−'}${formatNumber(Math.abs(climb))}` : f.ground ? 'None' : 'Level', unit: climb ? 'ft/min' : undefined },
         ]}
       />
       {pic && <Photo src={pic.src} width={pic.width} height={pic.height} alt={`Photo of ${f.reg ?? 'this aircraft'}`} credit={<a href={pic.link} target="_blank" rel="noreferrer noopener">{pic.photographer}, Planespotters</a>} />}
       <Facts
         rows={[
-          ['Now', phaseText[phaseOf(stateOf(f), trip?.leg)](trip)],
+          ['Now', nowText(f, trip)],
           ['From', trip ? `${trip.from.name}, ${countryName(trip.from.country)}` : undefined],
           ['To', trip ? `${trip.to.name}, ${countryName(trip.to.country)}` : undefined],
           ['Operator', f.military ? 'Military' : undefined],

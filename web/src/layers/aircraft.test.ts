@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AircraftBook, planeShape, type Flight } from './aircraft.ts'
+import { AircraftBook, movesAlong, planeShape, stillText, type Flight } from './aircraft.ts'
 
 const flight = (over: Partial<Flight> = {}): Flight => ({ hex: '8a0001', lat: -6, lon: 107, altFt: 30000, ground: false, military: false, seen: 0, speedKt: 450, track: 90, ...over })
 
@@ -42,4 +42,19 @@ test('shapes follow type, category and a missing track', () => {
   assert.equal(planeShape({ type: 'B06', category: 'A7', track: 10 }), 'heli')
   assert.equal(planeShape({ type: 'C172', category: 'A1', track: 10 }), 'light')
   assert.equal(planeShape({ type: 'B738', track: null }), 'dot')
+})
+
+test('a plane on the ground moves when it is faster than a slow walk', () => {
+  assert.equal(movesAlong({ ground: true, speedKt: 15, track: 90 }), true)
+  assert.equal(movesAlong({ ground: true, speedKt: 3, track: 90 }), false)
+  assert.equal(movesAlong({ ground: false, speedKt: 2, track: 90 }), true)
+  assert.equal(movesAlong({ ground: true, speedKt: 15, track: null }), false)
+})
+
+test('zero knots is a real speed, a missing speed says nothing', () => {
+  assert.equal(stillText({ ground: false, speedKt: 0, type: 'B06', category: 'A7' }), 'Hovering')
+  assert.equal(stillText({ ground: false, speedKt: 0, type: 'C172' }), 'Not moving')
+  assert.equal(stillText({ ground: true, speedKt: 0, type: 'B738' }), 'Standing on the ground')
+  assert.equal(stillText({ ground: false, speedKt: undefined, type: 'B06' }), undefined)
+  assert.equal(stillText({ ground: false, speedKt: 90, type: 'B06' }), undefined)
 })
