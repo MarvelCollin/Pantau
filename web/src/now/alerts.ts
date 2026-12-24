@@ -6,9 +6,15 @@ import { URGENT, type Story } from './stories'
 import { useNews } from './useNews'
 
 const READ_MS = 1500
-const READ_SHARE = 0.6
+const READ_SHARE = 0.9
 
 const useSeen = create<{ keys: string[] }>(() => ({ keys: [] }))
+const useOutOfSight = create<{ keys: string[] }>(() => ({ keys: [] }))
+
+function setOutOfSight(key: string, out: boolean) {
+  const { keys } = useOutOfSight.getState()
+  if (keys.includes(key) !== out) useOutOfSight.setState({ keys: out ? [...keys, key] : keys.filter((k) => k !== key) })
+}
 
 export function markSeen(keys: string[]) {
   const known = useSeen.getState().keys
@@ -38,7 +44,9 @@ export function useRead(card: RefObject<HTMLElement | null>, key: string) {
     const watcher = new IntersectionObserver(
       (entries) => {
         stop?.()
-        stop = entries[entries.length - 1].intersectionRatio >= READ_SHARE ? afterReading(() => markSeen([key])) : undefined
+        const inSight = entries[entries.length - 1].intersectionRatio >= READ_SHARE
+        setOutOfSight(key, !inSight)
+        stop = inSight ? afterReading(() => markSeen([key])) : undefined
       },
       { threshold: READ_SHARE },
     )
@@ -46,17 +54,26 @@ export function useRead(card: RefObject<HTMLElement | null>, key: string) {
     return () => {
       watcher.disconnect()
       stop?.()
+      setOutOfSight(key, false)
     }
   }, [card, covered, key])
 }
 
+export function useWarningWords(): string {
+  return useNews()
+    .stories.filter((s) => s.weight >= URGENT)
+    .map((s) => s.spoken ?? s.title)
+    .join('. ')
+}
+
 export function useAlerts(): Story[] {
   const seen = useSeen((s) => s.keys)
+  const outOfSight = useOutOfSight((s) => s.keys)
   const { stories } = useNews()
   const selected = useStore((s) => (s.selection?.kind === 'item' ? s.selection.id : null))
   const listed = useStore((s) => !s.selection && s.picks.length === 0 && !s.searching && (s.route === 'home' || s.route === 'airport'))
   const urgent = stories.filter((s) => s.weight >= URGENT && !seen.includes(s.key))
-  const visible = urgent.filter((s) => !listed && s.id !== selected)
+  const visible = urgent.filter((s) => (!listed || outOfSight.includes(s.key)) && s.id !== selected)
   const read = urgent.find((s) => s.id === selected)?.key
   const headline = urgent[0]?.title
 

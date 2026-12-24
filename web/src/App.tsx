@@ -11,6 +11,7 @@ import { useContentKey, useEscape, usePanelFocus } from './panel/usePanel'
 import { MapGuard } from './map/MapGuard'
 import { MapUi } from './ui/MapUi'
 import { Telemetry } from './ui/Telemetry'
+import { WarningVoice } from './ui/Warnings'
 import styles from './App.module.css'
 
 const MapView = lazy(() => import('./map/MapView').then((m) => ({ default: m.MapView })))
@@ -39,7 +40,9 @@ export default function App() {
       <a className="skip-link" href="#map" onClick={skipToMap}>
         Skip to the map
       </a>
-      <h1 className="sr-only">Pantau, live map of Indonesia</h1>
+      <header className="sr-only">
+        <h1>Pantau, live map of Indonesia</h1>
+      </header>
       {!side && <PhoneSearch />}
       <aside ref={panel} aria-label="What is on the map">
         {side ? (
@@ -62,6 +65,7 @@ export default function App() {
         </MapGuard>
         <MapUi />
       </main>
+      <WarningVoice />
       <Telemetry />
     </div>
   )

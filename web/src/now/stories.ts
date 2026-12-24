@@ -18,6 +18,7 @@ export interface Story {
   weight: number
   title: string
   sub: string
+  spoken?: string
   figure?: string
   tone?: string
 }
@@ -96,6 +97,7 @@ function quakeStories(quakes: Quake[], now: number, officialDown: boolean): Stor
         weight,
         title: risk ? `Tsunami possible after M ${q.mag.toFixed(1)}` : weight >= URGENT ? `M ${q.mag.toFixed(1)} earthquake, ${place.replace(/^(On land|At sea), /, '')}` : place,
         sub: [formatAgo(q.time, now), risk ? place : q.felt ? 'people felt it' : `${Math.round(q.depthKm)} km deep`].join(', '),
+        spoken: risk ? `Tsunami possible after magnitude ${q.mag.toFixed(1)} earthquake, ${place}` : `Magnitude ${q.mag.toFixed(1)} earthquake, ${place}`,
         figure: q.mag.toFixed(1),
         tone: risk ? 'var(--danger)' : 'var(--c-quakes)',
       }

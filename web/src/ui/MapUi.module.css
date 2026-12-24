@@ -97,6 +97,17 @@ button.chipMain + .chipEnd {
   color: var(--on-danger);
 }
 
+.alert[data-wide='true'] {
+  flex: none;
+  max-width: none;
+  margin: 0 var(--s4) var(--s2);
+  box-shadow: none;
+}
+
+.alert[data-wide='true'] .chipMain {
+  flex: 1;
+}
+
 .alert .chipMain {
   padding: 8px var(--s2) 8px 14px;
   background: none;

@@ -3,6 +3,8 @@ import { camera } from '../map/camera'
 import { useStore, type Detent } from '../state/store'
 import { useTimeline } from '../time/timeline'
 import { coverOf, flingTarget, sheetStops, type Stops } from './detents'
+import { WarningCard } from '../ui/Warnings'
+import { useCovered } from './useCovered'
 import { setOpenArea } from './usePanel'
 import styles from './Sheet.module.css'
 
@@ -37,6 +39,7 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
   const detent = useStore((s) => s.detent)
   const setDetent = useStore((s) => s.setDetent)
   const hidden = useStore((s) => s.searching)
+  const covered = useCovered()
   const busy = useStore((s) => !!s.selection || s.picks.length > 0)
   const player = useTimeline((s) => s.height)
   const calm = useRef(false)
@@ -272,6 +275,7 @@ export function Sheet({ contentKey, children }: { contentKey: string; children: 
         onKeyDown={onKeyDown}
         onPointerDown={onHandlePointer}
       />
+      {covered.map && <WarningCard wide />}
       <div
         ref={body}
         id="panel"

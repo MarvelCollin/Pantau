@@ -1,20 +1,21 @@
 import { useEffect, useState } from 'react'
-import { AirplaneTilt, Compass, CornersOut, GpsFix, Minus, Plus, Warning, WifiSlash, X } from '@phosphor-icons/react'
+import { AirplaneTilt, Compass, CornersOut, GpsFix, Minus, Plus, WifiSlash, X } from '@phosphor-icons/react'
 import { aircraft } from '../layers/aircraft'
 import { flightNumber } from '../layers/airlines'
 import { useAircraftVersion } from '../layers/flights'
 import { refreshLayer } from '../layers/refresh'
 import { layerInfo } from '../layers/registry'
+import { closing } from '../lib/focus'
 import { REDUCED_MOTION, SIDE_PANEL, useMedia } from '../lib/useMedia'
 import { useOnline } from '../lib/useOnline'
 import { INDONESIA, camera } from '../map/camera'
 import { AWAY_ZOOM, ENOUGH_SHARE, isStrayed } from '../map/region'
 import { useCovered } from '../panel/useCovered'
-import { markSeen, useAlerts } from '../now/alerts'
 import { useStore } from '../state/store'
 import { LayerMark } from './Mark'
 import { ScaleBar } from './ScaleBar'
 import { Timeline } from './Timeline'
+import { WarningCard } from './Warnings'
 import styles from './MapUi.module.css'
 
 const MESSAGE_MS = 6000
@@ -66,7 +67,7 @@ function FollowChip() {
           Following {name}
         </span>
       )}
-      <button type="button" className={styles.chipEnd} onClick={() => setFollow('off')} aria-label={`Stop following ${name}`}>
+      <button type="button" className={styles.chipEnd} onClick={closing(() => setFollow('off'))} aria-label={`Stop following ${name}`}>
         <X size={18} weight="bold" aria-hidden="true" />
       </button>
     </div>
@@ -84,7 +85,7 @@ function OrbitChip() {
         <LayerMark id="volcanoes" size={18} />
         {!ready ? 'Loading the mountain' : still ? `Mountain view of ${name}` : `Circling ${name}`}
       </span>
-      <button type="button" className={styles.chipEnd} onClick={() => camera.stopOrbit()} aria-label={`Stop circling ${name}`}>
+      <button type="button" className={styles.chipEnd} onClick={closing(() => camera.stopOrbit())} aria-label={`Stop circling ${name}`}>
         <X size={18} weight="bold" aria-hidden="true" />
       </button>
     </div>
@@ -105,30 +106,6 @@ function FilterChip() {
       <button type="button" className={styles.chipEnd} onClick={() => open('home')} aria-label="Show all flights again">
         <X size={18} weight="bold" aria-hidden="true" />
       </button>
-    </div>
-  )
-}
-
-function Alerts() {
-  const alerts = useAlerts()
-  const select = useStore((s) => s.select)
-  const [first] = alerts
-  return (
-    <div role="alert" className={first ? `${styles.chip} ${styles.alert}` : 'sr-only'}>
-      {first && (
-        <>
-          <button type="button" className={styles.chipMain} onClick={() => select({ kind: 'item', layer: first.layer, id: first.id }, -1)}>
-            <Warning size={20} weight="fill" aria-hidden="true" />
-            <span>
-              {first.title}
-              <small>{first.sub}</small>
-            </span>
-          </button>
-          <button type="button" className={styles.chipEnd} onClick={() => markSeen([first.key])} aria-label="Hide this warning">
-            <X size={18} weight="bold" aria-hidden="true" />
-          </button>
-        </>
-      )}
     </div>
   )
 }
@@ -179,7 +156,7 @@ export function MapUi() {
   return (
     <div className={styles.area}>
       <div className={styles.north}>
-        <Alerts />
+        {!covered.map && <WarningCard />}
         <Troubles />
         <div className={styles.group} inert={covered.map}>
           <FollowChip />
@@ -203,7 +180,7 @@ export function MapUi() {
         </div>
         <div className={styles.buttons} role="group" aria-label="Map controls">
           {Math.abs(bearing) > 1 && (
-            <button type="button" data-slot="north" onClick={() => camera.straighten()} aria-label="Turn north up" title="Turn north up">
+            <button type="button" data-slot="north" onClick={closing(() => camera.straighten())} aria-label="Turn north up" title="Turn north up">
               <Compass size={22} weight="bold" aria-hidden="true" style={{ transform: `rotate(${-bearing - 45}deg)` }} />
             </button>
           )}
