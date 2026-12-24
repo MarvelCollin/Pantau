@@ -402,10 +402,10 @@ window.addEventListener('popstate', () => {
       : {}),
     ...(turned ? { detent: listed || (closed && detent === 'full') ? ('half' as const) : (detent ?? (route === 'home' ? 'peek' : 'half')) } : {}),
   })
-  if (typed) camera.back([...typed.center, typed.zoom])
+  if (typed) camera.visit(typed)
   else if (returns) camera.back(view)
   if (depth === 0) camera.touched = false
-  const seen = camera.view
+  const seen = typed ? undefined : camera.view
   const hash = seen ? writeAddress({ center: [seen[0], seen[1]], zoom: seen[2], bearing: 0, pitch: 0 }) : location.hash
   history.replaceState(entry(), '', `${buildUrl(own, selection).split('#')[0]}${hash}`)
 })

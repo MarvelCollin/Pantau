@@ -1,6 +1,7 @@
 import type { EaseToOptions, LngLatBoundsLike, Map as MapLibre } from 'maplibre-gl'
 import { prefersReducedMotion } from '../lib/motion'
 import { turnBetween } from '../motion/tracker'
+import type { Address } from './address'
 import { fenced, isBehindGlobe, isStrayed, shareShown } from './region'
 import { isRevealed, noInsets, openCentre, type Insets } from './viewport'
 
@@ -116,6 +117,7 @@ class CameraController {
     canvas.addEventListener('keydown', this.onKey)
     window.addEventListener('pointerdown', this.onFirstUse, true)
     window.addEventListener('keydown', this.onFirstUse, true)
+    window.addEventListener('wheel', this.onFirstUse, { capture: true, passive: true })
     window.addEventListener('pointerup', this.onRelease)
     window.addEventListener('pointercancel', this.onRelease)
   }
@@ -139,6 +141,7 @@ class CameraController {
     canvas?.removeEventListener('keydown', this.onKey)
     window.removeEventListener('pointerdown', this.onFirstUse, true)
     window.removeEventListener('keydown', this.onFirstUse, true)
+    window.removeEventListener('wheel', this.onFirstUse, true)
     window.removeEventListener('pointerup', this.onRelease)
     window.removeEventListener('pointercancel', this.onRelease)
     this.pointers.clear()
@@ -397,6 +400,14 @@ class CameraController {
     const { center, zoom } = this.pending()
     const { lng, lat } = map.getCenter()
     return [...(center ?? ([lng, lat] satisfies LonLat)), zoom ?? map.getZoom()]
+  }
+
+  visit({ center, zoom, bearing, pitch }: Address) {
+    if (!this.map) return
+    this.unused = false
+    this.subject = null
+    this.staged = false
+    this.run({ center, zoom, bearing, pitch }, Math.min(1400, 600 + Math.abs(this.map.getZoom() - zoom) * 130), 0)
   }
 
   back(view: View) {
