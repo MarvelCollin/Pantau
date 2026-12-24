@@ -32,6 +32,7 @@ const DRAPE_FINE = 1.5
 const ADDRESS_REST_MS = 250
 const SMALL_NAMES = ['label_village', 'label_other', 'label_town']
 const SLOW_FRAME_MS = 34
+const SLOW_WATCH_MS = 3000
 const SLOW_ORBIT_MS = 80
 const MAX_PICKS = 8
 const VIEW_EVERY_MS = 1000
@@ -199,13 +200,18 @@ export function MapView({ children }: { children: ReactNode }) {
 
     const frames: number[] = []
     let lastFrame = 0
+    let wasMoving = false
     const watchFrames = () => {
       const now = performance.now()
-      if (now - lastFrame < 200) frames.push(now - lastFrame)
+      const gap = now - lastFrame
+      const moving = camera.gliding || instance.isMoving()
+      if (gap < 200 || (gap < 1000 && moving && wasMoving)) frames.push(gap)
       lastFrame = now
+      wasMoving = moving
       if (!instance.getTerrain() || now - raisedAt < TERRAIN_WARM_MS) frames.length = 0
-      if (frames.length < 60) return
-      const mean = frames.reduce((sum, ms) => sum + ms, 0) / frames.length
+      const spent = frames.reduce((sum, ms) => sum + ms, 0)
+      if (frames.length < 60 && (frames.length < 12 || spent < SLOW_WATCH_MS)) return
+      const mean = spent / frames.length
       frames.length = 0
       if (mean > (instance.getTerrain()?.exaggeration === ORBIT_LIFT ? SLOW_ORBIT_MS : SLOW_FRAME_MS)) {
         terrainOff = true
