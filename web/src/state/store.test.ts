@@ -113,6 +113,7 @@ test('searching for the card that is open adds no step', async () => {
   assert.equal(app.depth(), depth)
   assert.deepEqual(app.state().selection, semeru)
   assert.equal(app.state().searching, false)
+  assert.equal((app.saved().state as { view?: unknown }).view, undefined)
 })
 
 test('searching for the airport whose list is open adds no step', async () => {

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { Look } from '../layers/looks'
 import { defaultLayers, layerIds, type LayerId } from '../layers/registry'
 import { readAddress, writeAddress } from '../map/address'
-import { camera, type View } from '../map/camera'
+import { INDONESIA, camera, type Lean, type View } from '../map/camera'
 import type { ThemeChoice, ThemeName } from '../theme'
 
 export type LayerState = 'idle' | 'loading' | 'ready' | 'stale' | 'error' | 'needs_key'
@@ -151,6 +151,8 @@ interface Entry {
   pantau: Page
   depth: number
   view?: View
+  lean?: Lean
+  typed?: boolean
   detent?: Detent
   airport?: AirportFilter
   listDepth?: number
@@ -186,7 +188,8 @@ function overlaid(): boolean {
 function step(page: Page, url: string, detent: Detent, rest: Partial<Entry> = {}) {
   const from = entry()
   if (from.depth === 0 || from.airport) camera.touched = false
-  history.replaceState({ ...from, view: camera.view, detent } satisfies Entry, '')
+  pasted = false
+  history.replaceState({ ...from, view: camera.view, lean: camera.lean, detent } satisfies Entry, '')
   history.pushState({ pantau: page, depth: from.depth + 1, ...listOf(from), ...rest } satisfies Entry, '', url)
 }
 
@@ -200,15 +203,15 @@ function toList(url: string): boolean {
 }
 
 function swap(page: Page, url: string, rest: Partial<Entry> = {}) {
-  const { depth, view } = entry()
-  history.replaceState({ pantau: page, depth, view, ...rest } satisfies Entry, '', url)
+  const { depth, view, lean } = entry()
+  history.replaceState({ pantau: page, depth, view, lean, ...rest } satisfies Entry, '', url)
 }
 
 let closing = false
-let staying = false
+let staying: 'still' | 'again' | null = null
 
-function stepBackHere(steps: number) {
-  staying = true
+function stepBackHere(steps: number, how: 'still' | 'again') {
+  staying = how
   history.go(-steps)
 }
 
@@ -238,6 +241,7 @@ function pageOf({ pantau, airport, route }: Entry): Route {
 const firstChoice = readChoice()
 const firstSelection = readSelection()
 const firstEntry = entry()
+let pasted = firstEntry.typed === true
 const firstPicks = (!firstSelection && firstEntry.picks) || []
 const firstRoute = pageOf(firstEntry)
 applyTheme(resolveTheme(firstChoice))
@@ -305,7 +309,7 @@ export const useStore = create<Store>((set, get) => ({
       if (!open) writeUrl(own, null)
       else if (!toList(url)) toBase(url)
     } else if (searching && overlaid() && selectionKey(previous) === key) {
-      stepBackHere(1)
+      stepBackHere(1, 'again')
     } else if (overlaid()) {
       if (!from.airport) set({ airportFilter: null })
       swap('detail', url, listOf(from))
@@ -326,7 +330,7 @@ export const useStore = create<Store>((set, get) => ({
     set({ airportFilter, enabled, borrowed: null, route: 'airport', selection: null, arrival: null, follow: 'off', picks: [], searching: false, detent: 'half' })
     const url = buildUrl(enabled, null)
     const { pantau, depth, airport, listDepth } = entry()
-    if (airport?.code === airportFilter.code && listDepth !== undefined && depth > listDepth) stepBackHere(depth - listDepth)
+    if (airport?.code === airportFilter.code && listDepth !== undefined && depth > listDepth) stepBackHere(depth - listDepth, 'again')
     else if (pantau === 'base') step('panel', url, detent, { airport: airportFilter, listDepth: depth + 1 })
     else swap('panel', url, { airport: airportFilter, listDepth: depth })
   },
@@ -356,7 +360,7 @@ export const useStore = create<Store>((set, get) => ({
     set({ searching })
     if (!asPage) return
     if (searching) step('panel', buildUrl(lend(enabled, borrowed, null).own, selection), detent, { route })
-    else if (entry().pantau === 'panel') history.back()
+    else if (entry().pantau === 'panel') stepBackHere(1, 'still')
   },
   setFollow: (follow) => set(follow === 'on' ? { follow, detent: 'peek' } : { follow }),
   setTilted: (tilted) => set({ tilted }),
@@ -385,19 +389,21 @@ darkQuery.addEventListener('change', () => {
 window.addEventListener('popstate', () => {
   const state = useStore.getState()
   const closed = closing
-  const stays = staying
   const selection = closed ? null : readSelection()
   closing = false
-  staying = false
+  const stay = staying
+  staying = null
   const typed = history.state === null ? readAddress(location.hash) : null
   const here = entry()
-  const { depth, view, detent, airport } = here
+  const { depth, view, lean, detent, airport } = here
+  const linked = typed ?? (pasted || (here.typed && !view) ? readAddress(location.hash) : null)
   const { own, lent } = lend(state.enabled, state.borrowed, selection)
   const picks = (!selection && here.picks) || []
   const route = pageOf(here)
   const moved = selectionKey(selection) !== selectionKey(state.selection)
   const turned = moved || closed || route !== state.route || picks.length !== state.picks.length
   const listed = !!selection || picks.length > 0 || route === 'airport'
+  const stays = stay ?? (state.searching && !moved && !closed ? 'still' : null)
   const returns = !!view && !camera.touched && !stays
   useStore.setState({
     ...lent,
@@ -410,15 +416,20 @@ window.addEventListener('popstate', () => {
       ? {
           selection,
           follow: 'off' as const,
-          arrival: selection ? { key: selectionKey(selection), zoom: view ? undefined : -1 } : null,
+          arrival: selection ? { key: selectionKey(selection), zoom: view || linked ? undefined : -1 } : null,
         }
       : {}),
     ...(turned ? { detent: listed || (closed && detent === 'full') ? ('half' as const) : (detent ?? (route === 'home' ? 'peek' : 'half')) } : {}),
   })
-  if (typed) camera.visit(typed)
-  else if (returns) camera.back(view)
+  if (linked) camera.visit(linked)
+  else if (pasted) camera.fit(INDONESIA)
+  else if (returns) camera.back(view, lean)
   if (depth === 0) camera.touched = false
-  const seen = typed ? undefined : camera.address
+  const seen = linked ? undefined : camera.address
   const hash = seen ? writeAddress(seen) : location.hash
-  history.replaceState(entry(), '', `${buildUrl(own, selection).split('#')[0]}${hash}`)
+  const left = entry()
+  if (typed) left.typed = true
+  if (stays === 'again') Object.assign(left, selection ? { view: undefined } : { view: camera.view, lean: camera.lean })
+  pasted = left.typed === true
+  history.replaceState(left, '', `${buildUrl(own, selection).split('#')[0]}${hash}`)
 })

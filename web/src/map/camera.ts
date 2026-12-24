@@ -56,6 +56,7 @@ const PANEL_SETTLE_MS = 500
 const OPENING_MS = 5000
 
 export type View = [lon: number, lat: number, zoom: number]
+export type Lean = [bearing: number, pitch: number]
 export type Sighting = { at: LonLat; course: number; up: number }
 
 function tiltAt(zoom: number): number {
@@ -411,6 +412,13 @@ class CameraController {
     return { center: [lon, lat], zoom, bearing: flat ? 0 : bearing, pitch: flat ? 0 : pitch }
   }
 
+  get lean(): Lean | undefined {
+    const { address } = this
+    if (!address || this.staged) return undefined
+    const { bearing, pitch } = address
+    return pitch < 1 && Math.abs(bearing) < 1 ? undefined : [bearing, pitch]
+  }
+
   visit({ center, zoom, bearing, pitch }: Address) {
     if (!this.map) return
     this.pausedBy?.()
@@ -421,9 +429,14 @@ class CameraController {
     this.run({ center, zoom, bearing, pitch }, Math.min(1400, 600 + Math.abs(this.map.getZoom() - zoom) * 130), 0)
   }
 
-  back(view: View) {
+  back(view: View, lean?: Lean) {
     const map = this.map
     if (!map) return
+    if (lean) {
+      const [lon, lat, zoom] = view
+      this.visit({ center: [lon, lat], zoom, bearing: lean[0], pitch: lean[1] })
+      return
+    }
     this.unused = false
     const [lon, lat, zoom] = view
     this.subject = null
@@ -501,7 +514,10 @@ class CameraController {
       return
     }
     this.staged = false
-    this.run(on ? { pitch: tiltAt(map.getZoom()) } : { pitch: 0, bearing: 0 }, 700, 0)
+    const home = this.unused ? this.frame?.view : undefined
+    this.unused = false
+    const place: Move = home ? { center: [home[0], home[1]], zoom: home[2] } : {}
+    this.run({ ...place, ...(on ? { pitch: tiltAt(home?.[2] ?? map.getZoom()) } : { pitch: 0, bearing: 0 }) }, 700, 0)
   }
 
   private get room(): number {
