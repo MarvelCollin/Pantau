@@ -402,8 +402,19 @@ class CameraController {
     return [...(center ?? ([lng, lat] satisfies LonLat)), zoom ?? map.getZoom()]
   }
 
+  get address(): Address | undefined {
+    const { map, view } = this
+    if (!map || !view) return undefined
+    const [lon, lat, zoom] = view
+    const flat = this.unused && !!this.frame
+    const { bearing = map.getBearing(), pitch = map.getPitch() } = this.pending()
+    return { center: [lon, lat], zoom, bearing: flat ? 0 : bearing, pitch: flat ? 0 : pitch }
+  }
+
   visit({ center, zoom, bearing, pitch }: Address) {
     if (!this.map) return
+    this.pausedBy?.()
+    this.freeZoom()
     this.unused = false
     this.subject = null
     this.staged = false

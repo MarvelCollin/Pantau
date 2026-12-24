@@ -205,6 +205,12 @@ function swap(page: Page, url: string, rest: Partial<Entry> = {}) {
 }
 
 let closing = false
+let staying = false
+
+function stepBackHere(steps: number) {
+  staying = true
+  history.go(-steps)
+}
 
 function toBase(url: string) {
   if (closing) {
@@ -299,7 +305,7 @@ export const useStore = create<Store>((set, get) => ({
       if (!open) writeUrl(own, null)
       else if (!toList(url)) toBase(url)
     } else if (searching && overlaid() && selectionKey(previous) === key) {
-      history.back()
+      stepBackHere(1)
     } else if (overlaid()) {
       if (!from.airport) set({ airportFilter: null })
       swap('detail', url, listOf(from))
@@ -319,8 +325,9 @@ export const useStore = create<Store>((set, get) => ({
     const enabled: LayerId[] = own.includes('flights') ? own : [...own, 'flights']
     set({ airportFilter, enabled, borrowed: null, route: 'airport', selection: null, arrival: null, follow: 'off', picks: [], searching: false, detent: 'half' })
     const url = buildUrl(enabled, null)
-    const { pantau, depth } = entry()
-    if (pantau === 'base') step('panel', url, detent, { airport: airportFilter, listDepth: depth + 1 })
+    const { pantau, depth, airport, listDepth } = entry()
+    if (airport?.code === airportFilter.code && listDepth !== undefined && depth > listDepth) stepBackHere(depth - listDepth)
+    else if (pantau === 'base') step('panel', url, detent, { airport: airportFilter, listDepth: depth + 1 })
     else swap('panel', url, { airport: airportFilter, listDepth: depth })
   },
   arrived: (key) => {
@@ -378,8 +385,10 @@ darkQuery.addEventListener('change', () => {
 window.addEventListener('popstate', () => {
   const state = useStore.getState()
   const closed = closing
+  const stays = staying
   const selection = closed ? null : readSelection()
   closing = false
+  staying = false
   const typed = history.state === null ? readAddress(location.hash) : null
   const here = entry()
   const { depth, view, detent, airport } = here
@@ -389,7 +398,7 @@ window.addEventListener('popstate', () => {
   const moved = selectionKey(selection) !== selectionKey(state.selection)
   const turned = moved || closed || route !== state.route || picks.length !== state.picks.length
   const listed = !!selection || picks.length > 0 || route === 'airport'
-  const returns = !!view && !camera.touched
+  const returns = !!view && !camera.touched && !stays
   useStore.setState({
     ...lent,
     searching: false,
@@ -409,7 +418,7 @@ window.addEventListener('popstate', () => {
   if (typed) camera.visit(typed)
   else if (returns) camera.back(view)
   if (depth === 0) camera.touched = false
-  const seen = typed ? undefined : camera.view
-  const hash = seen ? writeAddress({ center: [seen[0], seen[1]], zoom: seen[2], bearing: 0, pitch: 0 }) : location.hash
+  const seen = typed ? undefined : camera.address
+  const hash = seen ? writeAddress(seen) : location.hash
   history.replaceState(entry(), '', `${buildUrl(own, selection).split('#')[0]}${hash}`)
 })

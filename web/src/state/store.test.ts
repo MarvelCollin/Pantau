@@ -115,6 +115,34 @@ test('searching for the card that is open adds no step', async () => {
   assert.equal(app.state().searching, false)
 })
 
+test('searching for the airport whose list is open adds no step', async () => {
+  const app = await open()
+  app.state().openAirport(jakarta)
+  const depth = app.depth()
+  app.state().setSearching(true, true)
+  app.state().openAirport(jakarta)
+  await app.wait()
+  assert.equal(app.depth(), depth)
+  assert.equal(app.state().route, 'airport')
+  assert.equal(app.state().searching, false)
+  await app.go(-1)
+  assert.equal(app.state().route, 'home')
+})
+
+test('searching for the airport of the open flight goes back to its list', async () => {
+  const app = await open()
+  app.state().openAirport(jakarta)
+  const depth = app.depth()
+  app.state().select(plane)
+  app.state().setSearching(true, true)
+  app.state().openAirport(jakarta)
+  await app.wait()
+  assert.equal(app.depth(), depth)
+  assert.equal(app.state().selection, null)
+  assert.equal(app.state().route, 'airport')
+  assert.equal(app.state().airportFilter?.code, 'WIII')
+})
+
 test('closing the search page over a list of picks keeps the list', async () => {
   const app = await open()
   app.state().offer(picks, [110, -7])
