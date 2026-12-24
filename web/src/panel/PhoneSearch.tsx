@@ -10,11 +10,12 @@ export function PhoneSearch() {
   const searching = useStore((s) => s.searching)
   const setSearching = useStore((s) => s.setSearching)
   const pill = useRef<HTMLButtonElement>(null)
+  const land = () => pill.current?.focus({ preventScroll: true })
   const close = () => {
     setSearching(false, true)
-    requestAnimationFrame(() => pill.current?.focus({ preventScroll: true }))
+    requestAnimationFrame(land)
   }
-  const search = useSearch(close)
+  const search = useSearch(close, land)
   const { input } = search
 
   useEffect(() => {

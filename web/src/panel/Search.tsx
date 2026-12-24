@@ -7,6 +7,7 @@ import { prefetchLayer } from '../layers/prefetch'
 import { getEnvelope, getJson } from '../lib/api'
 import { queryClient } from '../lib/query'
 import { INDONESIA, camera, type LonLat } from '../map/camera'
+import { isFocusLost } from '../lib/focus'
 import { useStore } from '../state/store'
 import { LayerMark, Mark } from '../ui/Mark'
 import { LONGEST_SEARCH, flightFeed, geoResults, localResults, missingFlight, viewLayers, type GeoHit, type Result } from './results'
@@ -117,7 +118,7 @@ export interface SearchState {
   setActive: (i: number) => void
 }
 
-export function useSearch(close: () => void): SearchState {
+export function useSearch(close: () => void, land: () => void): SearchState {
   const [text, setRaw] = useState('')
   const [chosen, setChosen] = useState('')
   const input = useRef<HTMLInputElement>(null)
@@ -132,6 +133,19 @@ export function useSearch(close: () => void): SearchState {
 
   useEffect(() => {
     if (!open) setRaw('')
+  }, [open])
+
+  const wasOpen = useRef(open)
+  const landing = useRef(land)
+  landing.current = land
+  useEffect(() => {
+    const closed = wasOpen.current && !open
+    wasOpen.current = open
+    if (!closed) return
+    const frame = requestAnimationFrame(() => {
+      if (isFocusLost()) landing.current()
+    })
+    return () => cancelAnimationFrame(frame)
   }, [open])
 
   const finish = (r: Result) => {

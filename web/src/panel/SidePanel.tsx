@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { MagnifyingGlass, X } from '@phosphor-icons/react'
+import { focusTitle } from '../lib/focus'
 import { camera } from '../map/camera'
 import { useStore } from '../state/store'
 import { useTimeline } from '../time/timeline'
@@ -15,7 +16,7 @@ export function SidePanel({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const close = () => setSearching(false)
-  const search = useSearch(close)
+  const search = useSearch(close, focusTitle)
 
   useLayoutEffect(() => {
     const report = () => {
