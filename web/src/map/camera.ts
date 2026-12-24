@@ -24,6 +24,7 @@ interface Frame {
   view: View
   refit: (duration: number) => void
   room: string
+  onGlobe: boolean
 }
 
 const REVEAL_MARGIN = 64
@@ -49,6 +50,9 @@ const WHEEL_REST_MS = 220
 const TAP_MS = 900
 const REFIT_MS = 160
 const REFIT_GLIDE_MS = 300
+const FLAT_ZOOM = 12
+const PANEL_SETTLE_MS = 500
+const OPENING_MS = 5000
 
 export type View = [lon: number, lat: number, zoom: number]
 export type Sighting = { at: LonLat; course: number; up: number }
@@ -93,6 +97,9 @@ class CameraController {
   private frame: Frame | null = null
   private framed = false
   private refit = 0
+  private settling = false
+  private drawnZoom = Infinity
+  private opening: { center: LonLat; until: number } | null = null
 
   attach(map: MapLibre) {
     this.map = map
@@ -102,6 +109,7 @@ class CameraController {
     map.on('rotateend', this.onRotated)
     map.on('moveend', this.onMoveEnd)
     map.on('resize', this.onResize)
+    map.on('render', this.onDrawn)
     const canvas = map.getCanvasContainer()
     canvas.addEventListener('pointerdown', this.onPress)
     canvas.addEventListener('wheel', this.onWheel, { passive: true })
@@ -118,6 +126,10 @@ class CameraController {
     this.map?.off('rotateend', this.onRotated)
     this.map?.off('moveend', this.onMoveEnd)
     this.map?.off('resize', this.onResize)
+    this.map?.off('render', this.onDrawn)
+    this.map?.off('render', this.settle)
+    this.settling = false
+    this.drawnZoom = Infinity
     clearTimeout(this.refit)
     const canvas = this.map?.getCanvasContainer()
     canvas?.removeEventListener('pointerdown', this.onPress)
@@ -152,6 +164,7 @@ class CameraController {
 
   private onZoom = (event: { originalEvent?: Event }) => {
     if (!event.originalEvent) return
+    this.opening = null
     this.touched = true
     this.unused = false
     this.framed = false
@@ -175,6 +188,7 @@ class CameraController {
   }
 
   private onDrag = (event: { originalEvent?: Event }) => {
+    this.opening = null
     this.touched = true
     this.unused = false
     this.dragged = true
@@ -193,6 +207,26 @@ class CameraController {
       if (this.framed) this.frame?.refit(REFIT_GLIDE_MS)
       this.subject = subject
     }, REFIT_MS)
+  }
+
+  private onDrawn = () => {
+    this.drawnZoom = this.map?.getZoom() ?? Infinity
+  }
+
+  private settle = () => {
+    const map = this.map
+    if (!map) return
+    const waiting = this.framed && !!this.frame && !this.frame.onGlobe
+    if (waiting && (map.isMoving() || !this.onGlobe)) return
+    map.off('render', this.settle)
+    this.settling = false
+    if (waiting) this.frame?.refit(REFIT_GLIDE_MS)
+  }
+
+  private settleOnGlobe() {
+    if (this.settling) return
+    this.settling = true
+    this.map?.on('render', this.settle)
   }
 
   private onMoveEnd = () => {
@@ -223,15 +257,20 @@ class CameraController {
   private ease(options: Move, duration: number) {
     if (!this.map) return
     const ms = prefersReducedMotion() ? 0 : duration
-    this.goal = { options, endsAt: performance.now() + ms }
+    this.goal = { options, endsAt: performance.now() + (ms || PANEL_SETTLE_MS) }
     this.map.easeTo({ ...options, padding: this.padding, duration: ms, easing: (t) => 1 - (1 - t) ** 3 })
   }
 
   private run(options: Move, duration: number, sky = this.sky) {
     this.stopOrbit()
     this.framed = false
+    this.opening = null
     this.sky = sky
     this.ease({ ...this.pending(), ...options }, duration)
+  }
+
+  hold(center: LonLat) {
+    this.opening = { center, until: performance.now() + OPENING_MS }
   }
 
   setInsets(next: Insets, glide = false) {
@@ -240,6 +279,11 @@ class CameraController {
     this.insets = next
     const map = this.map
     if (!map) return
+    if (this.opening && performance.now() < this.opening.until) {
+      map.jumpTo({ center: this.opening.center, padding: this.padding })
+      if (this.subject) this.reveal(this.subject)
+      return
+    }
     const left = this.goal ? this.goal.endsAt - performance.now() : 0
     if (this.framed && !this.subject) {
       this.frame?.refit(Math.max(left, REFIT_GLIDE_MS))
@@ -359,7 +403,7 @@ class CameraController {
     const steps = Math.abs(map.getZoom() - zoom)
     const glide = Math.min(1400, 600 + steps * 130)
     if (this.frame && sameView(view, this.frame.view)) {
-      if (this.frame.room !== this.roomKey) return this.frame.refit(glide)
+      if (this.frame.room !== this.roomKey || !this.frame.onGlobe) return this.frame.refit(glide)
       const [x, y, z] = this.frame.view
       this.run({ center: [x, y], zoom: z, pitch: 0, bearing: 0 }, glide, 0)
       this.framed = true
@@ -367,6 +411,10 @@ class CameraController {
     }
     if (steps < 0.05 && map.getPitch() < 1 && Math.hypot(here.x - centre.x, here.y - centre.y) < 12) return
     this.run({ center: [lon, lat], zoom, pitch: 0, bearing: 0 }, glide, 0)
+  }
+
+  private get onGlobe(): boolean {
+    return !!this.map?.style?.stylesheet && this.drawnZoom < FLAT_ZOOM && this.map.getZoom() < FLAT_ZOOM
   }
 
   private get roomKey(): string {
@@ -381,6 +429,7 @@ class CameraController {
     const now = map.getPadding()
     const across = margin + (this.insets.left + this.insets.right - (now.left ?? 0) - (now.right ?? 0)) / 2
     const down = margin + (this.insets.top + this.insets.bottom - (now.top ?? 0) - (now.bottom ?? 0)) / 2
+    const { onGlobe } = this
     const fitted = map.cameraForBounds(bounds, { padding: { left: across, right: across, top: down, bottom: down } })
     if (!fitted) return
     this.unused = false
@@ -389,8 +438,9 @@ class CameraController {
     const { lng, lat } = fitted.center as { lng: number; lat: number }
     const zoom = Math.min(fitted.zoom ?? 0, maxZoom)
     this.run({ center: [lng, lat], zoom, bearing: 0, pitch: 0 }, duration, 0)
-    this.frame = { view: [lng, lat, zoom], room: this.roomKey, refit: (ms) => this.fit(bounds, ms, margin, maxZoom) }
+    this.frame = { view: [lng, lat, zoom], room: this.roomKey, onGlobe, refit: (ms) => this.fit(bounds, ms, margin, maxZoom) }
     this.framed = true
+    if (!onGlobe) this.settleOnGlobe()
   }
 
   stepBack(steps: number) {
@@ -517,6 +567,7 @@ class CameraController {
     const map = this.map
     if (!map) return
     this.framed = false
+    this.opening = null
     this.pausedBy = onDrag
     this.sight = read
     map.scrollZoom.enable({ around: 'center' })

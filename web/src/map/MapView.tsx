@@ -145,7 +145,8 @@ export function MapView({ children }: { children: ReactNode }) {
       if (!useStore.getState().selection && !prefersReducedMotion()) camera.stepBack(0.9)
       camera.unused = true
     }
-    if (!from) stand()
+    if (from) camera.hold(from.center)
+    else stand()
 
     let publishedAt = 0
     let publishTimer = 0
@@ -160,6 +161,9 @@ export function MapView({ children }: { children: ReactNode }) {
       clearTimeout(addressTimer)
       addressTimer = window.setTimeout(
         () => {
+          addressTimer = 0
+          if (camera.unused) return
+          if (camera.gliding || instance.isMoving()) return writeSoon()
           const { lng, lat } = instance.getCenter()
           const url = location.pathname + location.search + writeAddress({ center: [lng, lat], zoom: instance.getZoom(), bearing: instance.getBearing(), pitch: instance.getPitch() })
           history.replaceState(history.state, '', url)
@@ -250,7 +254,7 @@ export function MapView({ children }: { children: ReactNode }) {
     })
     instance.on('moveend', () => {
       publishSoon()
-      if (!camera.gliding) writeSoon()
+      if (!camera.gliding || !addressTimer) writeSoon()
       updateTerrain()
       container.current?.toggleAttribute('data-horizon', instance.getZoom() >= HORIZON_ZOOM && instance.getPitch() > TERRAIN_PITCH)
     })
