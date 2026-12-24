@@ -13,6 +13,7 @@ function StoryMark({ story }: { story: Story }) {
   if (story.figure)
     return (
       <span className={`num ${styles.figure}`} data-long={story.figure.length > 3} style={{ color: story.tone }}>
+        <span className="sr-only">{story.layer === 'air' ? 'ISPU ' : 'Magnitude '}</span>
         {story.figure}
       </span>
     )

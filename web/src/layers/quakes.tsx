@@ -98,7 +98,7 @@ function QuakesLayer() {
         type: 'symbol',
         filter: ['>=', ['get', 'mag'], ['step', ['zoom'], ['case', ['==', ['get', 'recent'], 1], 5, 6], 5.2, 5]],
         layout: {
-          'text-field': ['number-format', ['get', 'mag'], { 'min-fraction-digits': 1, 'max-fraction-digits': 1 }],
+          'text-field': ['number-format', ['get', 'mag'], { locale: 'en', 'min-fraction-digits': 1, 'max-fraction-digits': 1 }],
           'text-font': ['Noto Sans Bold'],
           'text-size': 13,
           'text-offset': ['case', ['==', ['to-string', ['get', 'id']], selected ?? ''], ['case', ['>=', ['get', 'mag'], 6.5], ['literal', [0, 2.7]], ['literal', [0, 2]]], ['>=', ['get', 'mag'], 6.5], ['literal', [0, 1.5]], ['literal', [0, 0.9]]],

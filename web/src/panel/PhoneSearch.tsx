@@ -33,7 +33,7 @@ export function PhoneSearch() {
           setSearching(true, true)
           input.current?.focus()
         }}
-        aria-label="Search a place, flight, volcano or road camera"
+        aria-label="Search place, flight, volcano or road camera"
       >
         <Logo size={26} />
         <span>Search place, flight, volcano</span>

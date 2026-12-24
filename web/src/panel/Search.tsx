@@ -247,7 +247,7 @@ export function SearchResults({ search }: { search: SearchState }) {
   return (
     <>
       <p className="sr-only" role="status">
-        {search.searching ? 'Searching' : `${results.length} results`}
+        {search.searching ? 'Searching' : results.length === 1 ? '1 result' : `${results.length} results`}
       </p>
       {results.length === 0 && (
         <p className={styles.empty}>
