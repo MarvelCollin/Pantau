@@ -20,6 +20,7 @@ import { useMotionLoop } from '../map/useMotionLoop'
 import { useRaised } from '../map/useRaised'
 import { usePalette } from '../map/usePalette'
 import { serverClock } from '../motion/clock'
+import { Pace, watch } from '../motion/pace'
 import { Tracker, frameInterval, metresPerPixel, type Fix, type Pose } from '../motion/tracker'
 import { useLayerOn, useSelectedId, useStore } from '../state/store'
 import { Actions, ActionButton, DetailHeader, ExternalLink, Facts, Gone, More, NewTabNote, Notice, Photo, Section, Stats } from '../ui/Detail'
@@ -68,6 +69,7 @@ const TRAIL_MS = 15 * 60_000
 const EXAGGERATION = 1.35
 const HIGHEST_NEAR_GROUND_M = 7000
 const FASTEST_FRAME_MS = 24
+const LAG_STEPS = 20
 const LEAVE_MS = 350
 const GROUND_CHECK_MS = 250
 const UNSEEN_PIXELS = 4
@@ -353,9 +355,14 @@ function FlightsLayer() {
   const pushTrail = useMapLayer({ owner: 'flights', sourceId: 'flights-trail', source: { lineMetrics: true }, layers: trailLayers, visible: on, belowCountryLabels: ['flights-trail'], moving: true })
   const pushPlanes = useMapLayer({ owner: 'flights', sourceId: 'flights', layers: planes, visible: on, interactive: ['flights-icon'], belowCountryLabels: ['flights-shadow', 'flights-ring', 'flights-icon'], moving: true })
 
+  const pace = useMemo(() => new Pace(), [])
+  const shown = useRef('')
+  const lag = useRef(Infinity)
+  const wakeOn = `${version}|${selected}|${filter?.code}|${trip?.to.code}|${raised}|${theme}`
   const draw = useCallback(
     (now: number) => {
       if (!map) return Infinity
+      const due = shown.current !== wakeOn || pace.left(performance.now(), lag.current) === 0
       const time = serverClock.now(now)
       const zoom = map.getZoom()
       const bounds = map.getBounds()
@@ -401,7 +408,7 @@ function FlightsLayer() {
         })
         if (pose.shownFor < FADE_IN_MS) wait = Math.min(wait, 50)
         if (pose.age < 120_000) wait = Math.min(wait, frameInterval(pose.pace, pose.lat, zoom))
-        if (mine) {
+        if (mine && due) {
           features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'ring', up: top, solid: build !== undefined } })
           const trail = trailLine(trails.get(f.hex), at, time - TRAIL_MS)
           pushTrail({ type: 'FeatureCollection', features: trail.length > 1 ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: trail }, properties: {} }] : [] })
@@ -414,17 +421,24 @@ function FlightsLayer() {
           pushPath({ type: 'FeatureCollection', features: lines })
         }
       }
+      models.current?.set(solids)
+      lag.current = wait * LAG_STEPS
+      if (!due) return Math.max(FASTEST_FRAME_MS, Math.min(wait, pace.left(performance.now(), lag.current)))
       if (!kept) {
         pushTrail({ type: 'FeatureCollection', features: [] })
         pushPath({ type: 'FeatureCollection', features: [] })
       }
       pushPlanes({ type: 'FeatureCollection', features })
-      models.current?.set(solids)
+      shown.current = wakeOn
+      if (wait < 1000) {
+        pace.pushed(performance.now())
+        watch(pace)
+      }
       return Math.max(FASTEST_FRAME_MS, wait)
     },
-    [map, selected, filter, trip, paints, raised, pushPath, pushTrail, pushPlanes],
+    [map, selected, filter, trip, paints, raised, pushPath, pushTrail, pushPlanes, pace, wakeOn],
   )
-  useMotionLoop(on, draw, `${version}|${selected}|${filter?.code}|${trip?.to.code}|${raised}|${theme}`, true)
+  useMotionLoop(on, draw, wakeOn, true)
 
   const selection = useStore((s) => s.selection)
   useEffect(() => {
