@@ -77,6 +77,19 @@ test('Forward returns to the page that was open', async () => {
   assert.equal(app.state().route, 'about')
 })
 
+test('Forward after closing a card does not move the map to a card that is gone', async () => {
+  const app = await open()
+  app.state().select(semeru)
+  app.state().select(plane)
+  await app.go(-1)
+  assert.equal(app.state().selection?.kind, 'item')
+  app.state().select(null)
+  await app.wait()
+  await app.go(1)
+  assert.equal(app.state().selection, null)
+  assert.equal((app.saved().state as { view?: unknown }).view, undefined)
+})
+
 test('closing the search page over a list of picks keeps the list', async () => {
   const app = await open()
   app.state().offer(picks, [110, -7])

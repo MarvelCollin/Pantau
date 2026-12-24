@@ -164,6 +164,10 @@ function entry(): Entry {
   return { ...state, pantau: state?.pantau ?? 'base', depth: state?.depth ?? 0 }
 }
 
+function leave(url: string) {
+  history.replaceState({ ...entry(), view: undefined } satisfies Entry, '', url)
+}
+
 function writeUrl(enabled: LayerId[], selection: Selection) {
   history.replaceState(entry(), '', buildUrl(enabled, selection))
 }
@@ -188,7 +192,7 @@ function toList(url: string): boolean {
   const { depth, listDepth } = entry()
   if (listDepth === undefined || depth <= listDepth) return false
   closing = true
-  history.replaceState(entry(), '', url)
+  leave(url)
   history.go(listDepth - depth)
   return true
 }
@@ -207,7 +211,8 @@ function toBase(url: string) {
   }
   const { depth } = entry()
   closing = depth > 0
-  history.replaceState(entry(), '', url)
+  if (closing) leave(url)
+  else history.replaceState(entry(), '', url)
   if (depth > 0) history.go(-depth)
 }
 
