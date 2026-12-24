@@ -90,6 +90,31 @@ test('Forward after closing a card does not move the map to a card that is gone'
   assert.equal((app.saved().state as { view?: unknown }).view, undefined)
 })
 
+test('Forward after closing a flight of an airport shows the airport list again', async () => {
+  const app = await open()
+  app.state().openAirport(jakarta)
+  app.state().select(plane)
+  app.state().select(null)
+  await app.wait()
+  assert.equal(app.state().route, 'airport')
+  await app.go(1)
+  assert.equal(app.state().selection, null)
+  assert.equal(app.state().route, 'airport')
+  assert.equal(app.state().airportFilter?.code, 'WIII')
+})
+
+test('searching for the card that is open adds no step', async () => {
+  const app = await open()
+  app.state().select(semeru)
+  const depth = app.depth()
+  app.state().setSearching(true, true)
+  app.state().select(semeru)
+  await app.wait()
+  assert.equal(app.depth(), depth)
+  assert.deepEqual(app.state().selection, semeru)
+  assert.equal(app.state().searching, false)
+})
+
 test('closing the search page over a list of picks keeps the list', async () => {
   const app = await open()
   app.state().offer(picks, [110, -7])

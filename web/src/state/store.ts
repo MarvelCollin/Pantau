@@ -165,7 +165,9 @@ function entry(): Entry {
 }
 
 function leave(url: string) {
-  history.replaceState({ ...entry(), view: undefined } satisfies Entry, '', url)
+  const left = entry()
+  const pantau = left.pantau !== 'detail' ? left.pantau : left.airport ? 'panel' : 'base'
+  history.replaceState({ ...left, pantau, view: undefined } satisfies Entry, '', url)
 }
 
 function writeUrl(enabled: LayerId[], selection: Selection) {
@@ -277,7 +279,7 @@ export const useStore = create<Store>((set, get) => ({
     setLayers(enabled.includes(id) ? enabled.filter((l) => l !== id) : [...enabled, id])
   },
   select: (selection, zoom) => {
-    const { selection: previous, enabled, borrowed, detent, picks, route } = get()
+    const { selection: previous, enabled, borrowed, detent, picks, route, searching } = get()
     const open = previous !== null || picks.length > 0
     const { own, lent } = lend(enabled, borrowed, selection)
     const key = selectionKey(selection)
@@ -296,6 +298,8 @@ export const useStore = create<Store>((set, get) => ({
     if (!selection) {
       if (!open) writeUrl(own, null)
       else if (!toList(url)) toBase(url)
+    } else if (searching && overlaid() && selectionKey(previous) === key) {
+      history.back()
     } else if (overlaid()) {
       if (!from.airport) set({ airportFilter: null })
       swap('detail', url, listOf(from))
