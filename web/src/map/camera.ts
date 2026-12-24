@@ -114,6 +114,8 @@ class CameraController {
     canvas.addEventListener('pointerdown', this.onPress)
     canvas.addEventListener('wheel', this.onWheel, { passive: true })
     canvas.addEventListener('keydown', this.onKey)
+    window.addEventListener('pointerdown', this.onFirstUse, true)
+    window.addEventListener('keydown', this.onFirstUse, true)
     window.addEventListener('pointerup', this.onRelease)
     window.addEventListener('pointercancel', this.onRelease)
   }
@@ -135,11 +137,17 @@ class CameraController {
     canvas?.removeEventListener('pointerdown', this.onPress)
     canvas?.removeEventListener('wheel', this.onWheel)
     canvas?.removeEventListener('keydown', this.onKey)
+    window.removeEventListener('pointerdown', this.onFirstUse, true)
+    window.removeEventListener('keydown', this.onFirstUse, true)
     window.removeEventListener('pointerup', this.onRelease)
     window.removeEventListener('pointercancel', this.onRelease)
     this.pointers.clear()
     this.map = null
     this.goal = null
+  }
+
+  private onFirstUse = () => {
+    this.opening = null
   }
 
   private onPress = (event: PointerEvent) => {
