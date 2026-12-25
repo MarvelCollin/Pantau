@@ -182,6 +182,12 @@ export function MapView({ children }: { children: ReactNode }) {
 
     let terrainOff = false
     let slowSpells = 0
+    const retryTerrain = () => {
+      if (slowSpells < RELIEF_TRIES) terrainOff = false
+    }
+    const stopRetrying = useStore.subscribe((now, before) => {
+      if ((now.orbiting && !before.orbiting) || (now.follow === 'on' && before.follow !== 'on')) retryTerrain()
+    })
     let styled = false
     let raisedAt = 0
     const raise = (exaggeration: number) => {
@@ -194,7 +200,7 @@ export function MapView({ children }: { children: ReactNode }) {
     const updateTerrain = () => {
       if (!styled) return
       const tilted = instance.getPitch() > TERRAIN_PITCH && instance.getZoom() >= TERRAIN_ZOOM
-      if (!tilted && slowSpells < RELIEF_TRIES) terrainOff = false
+      if (!tilted) retryTerrain()
       const wanted = !terrainOff && tilted
       const has = !!instance.getTerrain()
       const lift = useStore.getState().orbiting ? ORBIT_LIFT : (instance.getTerrain()?.exaggeration ?? TERRAIN_LIFT)
@@ -320,6 +326,7 @@ export function MapView({ children }: { children: ReactNode }) {
       window.removeEventListener('online', reloadLost)
       setMap(null)
       cancelAnimationFrame(watched)
+      stopRetrying()
       camera.detach()
       instance.remove()
     }
