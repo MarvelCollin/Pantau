@@ -20,7 +20,7 @@ import { useMotionLoop } from '../map/useMotionLoop'
 import { useRaised } from '../map/useRaised'
 import { usePalette } from '../map/usePalette'
 import { serverClock } from '../motion/clock'
-import { Pace, watch } from '../motion/pace'
+import { Pace } from '../motion/pace'
 import { Tracker, frameInterval, metresPerPixel, type Fix, type Pose } from '../motion/tracker'
 import { useLayerOn, useSelectedId, useStore } from '../state/store'
 import { Actions, ActionButton, DetailHeader, ExternalLink, Facts, Gone, More, NewTabNote, Notice, Photo, Section, Stats } from '../ui/Detail'
@@ -69,7 +69,7 @@ const TRAIL_MS = 15 * 60_000
 const EXAGGERATION = 1.35
 const HIGHEST_NEAR_GROUND_M = 7000
 const FASTEST_FRAME_MS = 24
-const LAG_STEPS = 20
+const LAG_PIXELS = 6
 const LEAVE_MS = 350
 const GROUND_CHECK_MS = 250
 const UNSEEN_PIXELS = 4
@@ -357,7 +357,7 @@ function FlightsLayer() {
 
   const pace = useMemo(() => new Pace(), [])
   const shown = useRef('')
-  const lag = useRef(Infinity)
+  const lag = useRef(0)
   const wakeOn = `${version}|${selected}|${filter?.code}|${trip?.to.code}|${raised}|${theme}`
   const draw = useCallback(
     (now: number) => {
@@ -372,6 +372,7 @@ function FlightsLayer() {
       const solids: PlaneModel[] = []
       const inRelief = models.current !== null
       let wait = raised ? GROUND_CHECK_MS : 5000
+      let longest = inRelief ? Infinity : 0
       const live = aircraft.live(now)
       const kept = selected ? aircraft.get(selected) : undefined
       if (kept && !live.includes(kept)) live.push(kept)
@@ -407,7 +408,10 @@ function FlightsLayer() {
           properties: { id: f.hex, role: 'plane', shape: planeShape(f), tone: planeTone(f), course: pose.course, up: top, solid: build !== undefined, o: Math.round(o * 100) / 100, label: nameOf(f), title: titleOf(f) },
         })
         if (pose.shownFor < FADE_IN_MS) wait = Math.min(wait, 50)
-        if (pose.age < 120_000) wait = Math.min(wait, frameInterval(pose.pace, pose.lat, zoom))
+        if (pose.age < 120_000) {
+          wait = Math.min(wait, frameInterval(pose.pace, pose.lat, zoom))
+          longest = Math.min(longest, mine && !build ? 0 : frameInterval(pose.pace, pose.lat, zoom, LAG_PIXELS))
+        }
         if (mine && due) {
           features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { role: 'ring', up: top, solid: build !== undefined } })
           const trail = trailLine(trails.get(f.hex), at, time - TRAIL_MS)
@@ -422,7 +426,7 @@ function FlightsLayer() {
         }
       }
       models.current?.set(solids)
-      lag.current = wait * LAG_STEPS
+      lag.current = longest
       if (!due) return Math.max(FASTEST_FRAME_MS, Math.min(wait, pace.left(performance.now(), lag.current)))
       if (!kept) {
         pushTrail({ type: 'FeatureCollection', features: [] })
@@ -430,10 +434,7 @@ function FlightsLayer() {
       }
       pushPlanes({ type: 'FeatureCollection', features })
       shown.current = wakeOn
-      if (wait < 1000) {
-        pace.pushed(performance.now())
-        watch(pace)
-      }
+      if (longest > 0 && wait < 1000) pace.pushed(performance.now())
       return Math.max(FASTEST_FRAME_MS, wait)
     },
     [map, selected, filter, trip, paints, raised, pushPath, pushTrail, pushPlanes, pace, wakeOn],
