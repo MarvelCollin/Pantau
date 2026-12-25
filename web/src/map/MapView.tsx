@@ -32,8 +32,9 @@ const DRAPE_TILE = 512
 const DRAPE_FINE = 1.5
 const ADDRESS_REST_MS = 250
 const SMALL_NAMES = ['label_village', 'label_other', 'label_town']
-const SLOW_FRAME_MS = 34
+const SLOW_FRAME_MS = 40
 const SLOW_ORBIT_MS = 80
+const RELIEF_TRIES = 3
 const MAX_PICKS = 8
 const VIEW_EVERY_MS = 1000
 const DOUBLE_TAP_MS = 260
@@ -180,6 +181,7 @@ export function MapView({ children }: { children: ReactNode }) {
     }
 
     let terrainOff = false
+    let slowSpells = 0
     let styled = false
     let raisedAt = 0
     const raise = (exaggeration: number) => {
@@ -191,7 +193,9 @@ export function MapView({ children }: { children: ReactNode }) {
     camera.heightsReady = () => terrainOff || (!!camera.stand && !!instance.queryTerrainElevation(camera.stand) && instance.isSourceLoaded('terrain-dem'))
     const updateTerrain = () => {
       if (!styled) return
-      const wanted = !terrainOff && instance.getPitch() > TERRAIN_PITCH && instance.getZoom() >= TERRAIN_ZOOM
+      const tilted = instance.getPitch() > TERRAIN_PITCH && instance.getZoom() >= TERRAIN_ZOOM
+      if (!tilted && slowSpells < RELIEF_TRIES) terrainOff = false
+      const wanted = !terrainOff && tilted
       const has = !!instance.getTerrain()
       const lift = useStore.getState().orbiting ? ORBIT_LIFT : (instance.getTerrain()?.exaggeration ?? TERRAIN_LIFT)
       if (wanted && instance.getTerrain()?.exaggeration !== lift) raise(lift)
@@ -208,8 +212,9 @@ export function MapView({ children }: { children: ReactNode }) {
       if (now - raisedAt < TERRAIN_WARM_MS) rate.clear()
       const mean = lastFrame > 0 ? rate.add(now - lastFrame) : undefined
       lastFrame = now
-      if (mean !== undefined && mean > (instance.getTerrain()?.exaggeration === ORBIT_LIFT ? SLOW_ORBIT_MS : SLOW_FRAME_MS)) {
+      if (!terrainOff && mean !== undefined && mean > (instance.getTerrain()?.exaggeration === ORBIT_LIFT ? SLOW_ORBIT_MS : SLOW_FRAME_MS)) {
         terrainOff = true
+        slowSpells++
         updateTerrain()
       }
       watched = requestAnimationFrame(watchFrame)
