@@ -10,6 +10,7 @@ import { MapTooltip, type TooltipState } from '../ui/MapTooltip'
 import { readAddress, writeAddress } from './address'
 import { applyBasemap, buildStyle } from './basemap'
 import { INDONESIA, MAX_ZOOM, MIN_ZOOM, camera } from './camera'
+import { FrameRate } from './frameRate'
 import { MapContext, interactiveLayers } from './context'
 import { settle } from './focus'
 import { heldFont } from './fonts'
@@ -32,7 +33,6 @@ const DRAPE_FINE = 1.5
 const ADDRESS_REST_MS = 250
 const SMALL_NAMES = ['label_village', 'label_other', 'label_town']
 const SLOW_FRAME_MS = 34
-const SLOW_WATCH_MS = 3000
 const SLOW_ORBIT_MS = 80
 const MAX_PICKS = 8
 const VIEW_EVERY_MS = 1000
@@ -198,25 +198,26 @@ export function MapView({ children }: { children: ReactNode }) {
       else if (!wanted && has && !instance.isMoving()) instance.setTerrain(null)
     }
 
-    const frames: number[] = []
+    const rate = new FrameRate()
+    let watched = 0
     let lastFrame = 0
-    let wasMoving = false
-    const watchFrames = () => {
-      const now = performance.now()
-      const gap = now - lastFrame
-      const moving = camera.gliding || instance.isMoving()
-      if (gap < 200 || (gap < 1000 && moving && wasMoving)) frames.push(gap)
+    const underWay = () => !!instance.getTerrain() && (camera.gliding || instance.isMoving())
+    const watchFrame = (now: number) => {
+      watched = 0
+      if (!underWay()) return
+      if (now - raisedAt < TERRAIN_WARM_MS) rate.clear()
+      const mean = lastFrame > 0 ? rate.add(now - lastFrame) : undefined
       lastFrame = now
-      wasMoving = moving
-      if (!instance.getTerrain() || now - raisedAt < TERRAIN_WARM_MS) frames.length = 0
-      const spent = frames.reduce((sum, ms) => sum + ms, 0)
-      if (frames.length < 60 && (frames.length < 12 || spent < SLOW_WATCH_MS)) return
-      const mean = spent / frames.length
-      frames.length = 0
-      if (mean > (instance.getTerrain()?.exaggeration === ORBIT_LIFT ? SLOW_ORBIT_MS : SLOW_FRAME_MS)) {
+      if (mean !== undefined && mean > (instance.getTerrain()?.exaggeration === ORBIT_LIFT ? SLOW_ORBIT_MS : SLOW_FRAME_MS)) {
         terrainOff = true
         updateTerrain()
       }
+      watched = requestAnimationFrame(watchFrame)
+    }
+    const watchFrames = () => {
+      if (watched || terrainOff || !underWay()) return
+      lastFrame = 0
+      watched = requestAnimationFrame(watchFrame)
     }
 
     let introTimer = 0
@@ -313,6 +314,7 @@ export function MapView({ children }: { children: ReactNode }) {
       clearTimeout(emptyTap)
       window.removeEventListener('online', reloadLost)
       setMap(null)
+      cancelAnimationFrame(watched)
       camera.detach()
       instance.remove()
     }
